@@ -306,8 +306,8 @@ public static class TimerDialog
         };
 
         var closeHint = closeRunScore is not null || closeTimingAndScoring is not null
-            ? "Close open timing apps below, then Close Local Copy. "
-            : "Close Local Copy when ready. ";
+            ? "Close open timing apps below, then Close App. "
+            : "Close App when ready. ";
 
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock
@@ -322,8 +322,9 @@ public static class TimerDialog
         stack.Children.Add(new TextBlock
         {
             Text = $"{holder} now holds this event.\n\n"
-                + "This laptop must not upload or Finish — that would overwrite their work.\n\n"
+                + "This laptop will not upload or Finish.\n\n"
                 + closeHint
+                + "The top button now says Close App. That closes this laptop and does not sync.\n\n"
                 + "If you need this race back later, pick it from the event list and use Force Take Over there.",
             FontSize = 16,
             Foreground = Brush("MutedBrush"),
@@ -363,7 +364,7 @@ public static class TimerDialog
             }));
         }
 
-        AddButton(MakeButton("Close Local Copy", "SaveButton", () =>
+        AddButton(MakeButton("Close App", "SaveButton", () =>
         {
             choice = TimerLockTakenOverChoice.CloseLocalCopy;
             window.DialogResult = true;

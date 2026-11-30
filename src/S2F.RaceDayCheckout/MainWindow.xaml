@@ -409,7 +409,7 @@
                     HorizontalAlignment="Stretch"
                     IsEnabled="{Binding CanTapPrimaryActions}"
                     Click="LaunchTs_Click"/>
-            <Button Content="Finish" Style="{StaticResource SaveButton}"
+            <Button Content="{Binding FinishButtonText}" Style="{StaticResource SaveButton}"
                     MinHeight="52" FontSize="15"
                     HorizontalAlignment="Stretch"
                     IsEnabled="{Binding CanTapPrimaryActions}"
@@ -481,7 +481,7 @@
                     CornerRadius="6" Padding="10,6">
               <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource InkBrush}"
                          VerticalAlignment="Center"
-                         Text="Keep this app open all race — live OneDrive backup each minute. When done: close RunScore and Timing &amp; Scoring, then Finish above."/>
+                         Text="{Binding ActiveTimingTip}"/>
             </Border>
           </DockPanel>
         </Grid>
@@ -673,7 +673,7 @@
                     <Button Content="Close Timing &amp; Scoring" Style="{StaticResource PrimaryButton}"
                             Margin="8,0,0,8" Click="CloseTsAfterTakeover_Click"/>
                   </UniformGrid>
-                  <Button Content="Close Local Copy" Style="{StaticResource SaveButton}"
+                  <Button Content="Close App" Style="{StaticResource SaveButton}"
                           HorizontalAlignment="Stretch"
                           Click="CloseLocalCopyAfterTakeover_Click"/>
                 </StackPanel>

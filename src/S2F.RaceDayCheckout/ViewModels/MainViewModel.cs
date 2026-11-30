@@ -635,15 +635,26 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsAnnouncerActive => IsActiveStep && Active?.Role == CheckoutRole.Announcer;
     public bool IsManualBackupActive => IsActiveStep && Active is { Role: CheckoutRole.ManualBackup };
 
-    /// <summary>
-    /// Another laptop holds the lock — show Close Local Copy on Active instead of a blocking modal loop.
-    /// </summary>
+    /// <summary>Another laptop holds the lock. The header button closes this laptop and does not upload.</summary>
+    public event EventHandler? AppCloseRequested;
+
     public bool ShowLockTakenOverBanner =>
         IsTimingActive && _cloudWritesBlockedUntilResolved;
 
+    /// <summary>Another laptop holds the lock. Finish must not upload.</summary>
+    public bool CheckoutLockLost => IsTimingActive && _cloudWritesBlockedUntilResolved;
+
+    public string FinishButtonText => CheckoutLockLost ? "Close App" : "Finish";
+
+    public string ActiveTimingTip =>
+        CheckoutLockLost
+            ? "Another laptop has this race. Close App does not upload anything. Close RunScore and Timing & Scoring, then tap Close App."
+            : "Keep this app open all race — live OneDrive backup each minute. When done: close RunScore and Timing & Scoring, then Finish above.";
+
     public string LockTakenOverBannerText =>
-        "Another laptop took this race. Cloud upload is paused so you cannot overwrite their work.\n\n"
-        + "Close RunScore and Timing & Scoring, then tap Close Local Copy. "
+        "Another laptop took this race. Nothing from this laptop will upload.\n\n"
+        + "Close RunScore and Timing & Scoring, then tap Close App above. "
+        + "That only closes this laptop. "
         + "To take the race back later, choose it from the event list and use Force Take Over there.";
     public bool IsAdminSetupNewEvent => IsAdminStep && _adminSection == AdminSection.SetupNewEvent;
     public bool IsAdminEditCurrentEvent => IsAdminStep && _adminSection == AdminSection.EditCurrentEvent;
@@ -2326,6 +2337,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (Active is null)
             return;
 
+        // Another laptop already took the race. Close App does not upload.
+        if (Active.Role == CheckoutRole.Timing && _cloudWritesBlockedUntilResolved)
+        {
+            await CloseAppBecauseLockLostAsync().ConfigureAwait(true);
+            return;
+        }
+
         // Ignore double-taps while the busy overlay is already up (except app-close Finish).
         if (Busy && !closingApp)
             return;
@@ -2351,9 +2369,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         switch (await CheckLockOwnershipAsync(caller: "finish").ConfigureAwait(true))
         {
             case LockCloudVerdict.TakenOver:
-                RaceDayTrace.Write("lock takeover prompt from finish");
+                RaceDayTrace.Write("lock lost from finish — close without upload");
                 ClearBusy();
-                await HandleLockTakenOverAsync().ConfigureAwait(true);
+                await CloseAppBecauseLockLostAsync().ConfigureAwait(true);
                 return;
             case LockCloudVerdict.Unconfirmed:
                 await ShowBusyResultAsync(
@@ -2434,11 +2452,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             switch (await CheckLockOwnershipAsync(caller: "finish-release").ConfigureAwait(true))
             {
                 case LockCloudVerdict.TakenOver:
-                    RaceDayTrace.Write("lock takeover prompt from finish-release");
+                    RaceDayTrace.Write("lock lost from finish-release — close without upload");
                     ResumeHeartbeatAfterFinish();
                     pausedHeartbeat = false;
                     ClearBusy();
-                    await HandleLockTakenOverAsync().ConfigureAwait(true);
+                    await CloseAppBecauseLockLostAsync().ConfigureAwait(true);
                     return;
                 case LockCloudVerdict.Unconfirmed:
                     await ShowBusyResultAsync(
@@ -2584,6 +2602,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 TimerCloseChoice.DoneLocalOnly => await DoneAndAllowCloseAsync().ConfigureAwait(true),
                 _ => false
             };
+        }
+
+        if (active.Role == CheckoutRole.Timing && _cloudWritesBlockedUntilResolved)
+        {
+            await CloseLocalCopyAfterLockTakenAsync().ConfigureAwait(true);
+            return _checkout.GetActive() is null;
         }
 
         var vendorsStillOpen = _processGuard.GetBlockingProcessNames();
@@ -6821,13 +6845,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (choice == TimerLockTakenOverChoice.CloseLocalCopy)
             {
                 ClearLockTakenOverSnooze();
-                await CloseLocalCopyAfterLockTakenAsync().ConfigureAwait(true);
+                await CloseAppBecauseLockLostAsync().ConfigureAwait(true);
                 return;
             }
 
-            // Not Now / Dismissed — free the UI; banner keeps Close Local Copy (no Force here).
+            // Not Now / Dismissed — free the UI. The top button is now Close App.
             SnoozeLockTakenOverPrompt();
-            Status = "Close RunScore and Timing & Scoring, then tap Close Local Copy.";
+            Status = "Another laptop has this race. Tap Close App. Nothing will upload.";
         }
         finally
         {
@@ -6855,6 +6879,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         _cloudWritesBlockedUntilResolved = blocked;
         OnPropertyChanged(nameof(ShowLockTakenOverBanner));
+        OnPropertyChanged(nameof(CheckoutLockLost));
+        OnPropertyChanged(nameof(FinishButtonText));
+        OnPropertyChanged(nameof(ActiveTimingTip));
     }
 
     public void CloseRunScoreFromBanner()
@@ -6871,13 +6898,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Status = _processGuard.TryCloseTimingAndScoringForAbandonedCheckout().Message;
     }
 
-    /// <summary>Active banner — Close Local Copy after the timer closed RunScore / T&amp;S.</summary>
+    /// <summary>Drop the local checkout after another laptop took the lock, then close this app. No upload.</summary>
+    private async Task CloseAppBecauseLockLostAsync()
+    {
+        SetCloudWritesBlocked(true);
+        await CloseLocalCopyAfterLockTakenAsync().ConfigureAwait(true);
+        if (_checkout.GetActive() is not null)
+            return;
+        AppCloseRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Active banner — same as Close App. Does not upload.</summary>
     public async Task CloseLocalCopyFromBannerAsync()
     {
         if (!_cloudWritesBlockedUntilResolved || Active is null)
             return;
         ClearLockTakenOverSnooze();
-        await CloseLocalCopyAfterLockTakenAsync().ConfigureAwait(true);
+        await CloseAppBecauseLockLostAsync().ConfigureAwait(true);
     }
 
     private async Task CloseLocalCopyAfterLockTakenAsync()
@@ -6900,7 +6937,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 result = _checkout.AbandonLocalActive(requireVendorsClosed: true);
             }
             else if (wait.Kind == BlockingWaitKind.StillRunning
-                     && await OfferEndOrphanedRunScoreAfterWaitAsync(wait.ProcessNames, purpose: "Close Local Copy")
+                     && await OfferEndOrphanedRunScoreAfterWaitAsync(wait.ProcessNames, purpose: "Close App")
                          .ConfigureAwait(true))
             {
                 result = _checkout.AbandonLocalActive(requireVendorsClosed: true);
@@ -6908,7 +6945,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             else if (!TimerDialog.Confirm(
                     OwnerWindow,
                     "Vendors Still Open",
-                    result.Message + "\n\nClose them, then Close Local Copy again — or clear Active anyway (you must close RunScore / Timing & Scoring yourself).",
+                    result.Message + "\n\nClose them, then tap Close App again — or clear Active anyway (you must close RunScore / Timing & Scoring yourself).",
                     yesLabel: "Clear Active Anyway",
                     noLabel: "Cancel"))
             {
@@ -6923,7 +6960,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         if (!result.Success)
         {
-            Alert("Close Local Copy", result.Message);
+            Alert("Close App", result.Message);
             return;
         }
 

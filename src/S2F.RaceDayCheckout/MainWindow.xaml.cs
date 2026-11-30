@@ -28,6 +28,11 @@ public partial class MainWindow : Window
         InitializeComponent();
         _vm = new MainViewModel();
         DataContext = _vm;
+        _vm.AppCloseRequested += (_, _) =>
+        {
+            _forceClose = true;
+            Close();
+        };
         _vm.PropertyChanged += ViewModel_PropertyChanged;
         _vm.ManualBackup.PropertyChanged += ManualBackup_PropertyChanged;
         SyncManualBackupColumnMinWidth();
