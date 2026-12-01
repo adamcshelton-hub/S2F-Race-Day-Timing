@@ -6,7 +6,8 @@ namespace S2F.RaceDayCheckout.Core.Services;
 
 /// <summary>
 /// Read/write the three per-event fields staff always set in RUNSCORE\Entries.ini.
-/// Does not touch [control] blocks or other static SOP lines.
+/// A duplicate also applies the two template [control] guards (results link and STARTING).
+/// Other control blocks from a previous event are left as they are.
 /// </summary>
 public static class EntriesIniService
 {
@@ -55,6 +56,7 @@ public static class EntriesIniService
         text = UpsertKey(text, KeyRaceName, fields.RaceName.Trim());
         text = UpsertKey(text, KeyRaceDate, NormalizeRaceDate(fields.RaceDate));
         text = UpsertKey(text, KeyResultsId, NormalizeResultsId(fields.ResultsId));
+        text = ApplyDuplicateBestPractice(text);
         var dir = Path.GetDirectoryName(entriesIniPath);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
@@ -163,6 +165,44 @@ public static class EntriesIniService
         return string.Empty;
     }
 
+    /// <summary>
+    /// Template best practice, also applied when the copy source is a previous event:
+    /// the results URL runs only when Bib &lt;&gt; Resultsid, and STARTING shows only
+    /// when Status = Status. Blocks that already have a Select line are left alone,
+    /// including Division, Category, and Anonymous rules from the source pack.
+    /// </summary>
+    public static string ApplyDuplicateBestPractice(string fileText)
+    {
+        if (string.IsNullOrEmpty(fileText))
+            return fileText;
+
+        var lines = SplitLines(fileText).ToList();
+        var changed = false;
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!IsControlSection(lines[i]))
+                continue;
+
+            var end = i + 1;
+            while (end < lines.Count && !lines[end].TrimStart().StartsWith('['))
+                end++;
+
+            if (!TryBuildControlGuard(lines, i + 1, end, out var selectValue, out var operatorLine))
+            {
+                i = end - 1;
+                continue;
+            }
+
+            lines.Insert(i + 1, FormatKeyedLine("Select", selectValue));
+            lines.Insert(i + 2, operatorLine);
+            changed = true;
+            i = end + 1;
+        }
+
+        return changed ? JoinLines(lines, fileText) : fileText;
+    }
+
     public static string UpsertKey(string fileText, string key, string value)
     {
         var lines = SplitLines(fileText).ToList();
@@ -203,6 +243,95 @@ public static class EntriesIniService
             sb.Append(' ');
         sb.Append(value);
         return sb.ToString();
+    }
+
+    private static readonly string[] ControlLineKeys =
+    [
+        "Selected Message",
+        "Selected Value",
+        "Selected",
+        "Select",
+        "Space"
+    ];
+
+    private static bool IsControlSection(string line) =>
+        line.Trim().Equals("[control]", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Results-link and STARTING blocks copied from an older event have no Select line.
+    /// </summary>
+    private static bool TryBuildControlGuard(
+        List<string> lines,
+        int bodyStart,
+        int end,
+        out string selectValue,
+        out string operatorLine)
+    {
+        selectValue = string.Empty;
+        operatorLine = string.Empty;
+        var hasSelect = false;
+        var hasResultsId = false;
+        var hasResultsLink = false;
+        var hasStatus = false;
+        var hasStarting = false;
+
+        for (var i = bodyStart; i < end; i++)
+        {
+            if (!TryParseAnyKeyedLine(lines[i], out var key, out var value))
+                continue;
+
+            if (key.Equals("Select", StringComparison.OrdinalIgnoreCase))
+                hasSelect = true;
+            else if (key.Equals("Selected", StringComparison.OrdinalIgnoreCase)
+                     && value.Equals("Resultsid", StringComparison.OrdinalIgnoreCase))
+                hasResultsId = true;
+            else if (key.Equals("Selected", StringComparison.OrdinalIgnoreCase)
+                     && value.Equals("Status", StringComparison.OrdinalIgnoreCase))
+                hasStatus = true;
+            else if (key.Equals("Selected Message", StringComparison.OrdinalIgnoreCase))
+            {
+                if (value.Contains("%resultsid%/bib", StringComparison.OrdinalIgnoreCase)
+                    || value.Contains("raceroster.com/results/", StringComparison.OrdinalIgnoreCase))
+                    hasResultsLink = true;
+                else if (value.Equals("STARTING", StringComparison.OrdinalIgnoreCase))
+                    hasStarting = true;
+            }
+        }
+
+        if (hasSelect)
+            return false;
+
+        if (hasResultsId && hasResultsLink)
+        {
+            selectValue = "Bib";
+            operatorLine = "<>";
+            return true;
+        }
+
+        if (hasStatus && hasStarting)
+        {
+            selectValue = "Status";
+            operatorLine = "=";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseAnyKeyedLine(string line, out string key, out string value)
+    {
+        foreach (var candidate in ControlLineKeys)
+        {
+            if (TryParseKeyedLine(line, candidate, out value))
+            {
+                key = candidate;
+                return true;
+            }
+        }
+
+        key = string.Empty;
+        value = string.Empty;
+        return false;
     }
 
     private static bool TryParseKeyedLine(string line, string key, out string value)

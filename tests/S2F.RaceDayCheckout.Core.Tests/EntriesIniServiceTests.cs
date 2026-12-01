@@ -79,6 +79,70 @@ public class EntriesIniServiceTests
     }
 
     [Fact]
+    public void ApplyDuplicateBestPractice_AddsGuards_KeepsOtherControls()
+    {
+        var previous = """
+            race name           RCM Half_Full
+            [control]
+            Selected            Resultsid
+            Selected Message    https://results.raceroster.com/results/%resultsid%/bib/
+
+            [control]
+            Selected            resultsid
+            Space               0
+            Selected Value      resultsid
+            Selected Value      bib
+
+            [control]
+            Selected            Status
+            Selected Message    STARTING
+
+            [control]
+            Select              Division
+            =                   Runner
+            Selected            Division
+            Selected Message    
+
+            [control]
+            Select              Anonymous
+            =                   T
+            Selected            First Name
+            Selected Message    Anonymous
+            """;
+
+        var updated = EntriesIniService.ApplyDuplicateBestPractice(previous);
+        var again = EntriesIniService.ApplyDuplicateBestPractice(updated);
+
+        Assert.Contains("Select              Bib\n<>\nSelected            Resultsid", updated);
+        Assert.Contains("Select              Status\n=\nSelected            Status\nSelected Message    STARTING", updated);
+        Assert.Contains("Selected            resultsid\nSpace               0", updated);
+        Assert.Contains("Select              Division\n=                   Runner", updated);
+        Assert.Contains("Select              Anonymous", updated);
+        Assert.Equal(updated, again);
+        Assert.DoesNotContain("<>\n<>", updated);
+    }
+
+    [Fact]
+    public void ApplyDuplicateBestPractice_LeavesTemplateGuardsUntouched()
+    {
+        var template = """
+            [control]
+            Select              Bib
+            <>
+            Selected            Resultsid
+            Selected Message    https://results.raceroster.com/results/%resultsid%/bib/
+
+            [control]
+            Select              Status
+            =
+            Selected            Status
+            Selected Message    STARTING
+            """;
+
+        Assert.Equal(template, EntriesIniService.ApplyDuplicateBestPractice(template));
+    }
+
+    [Fact]
     public void Write_RoundTripsFile()
     {
         var dir = Path.Combine(Path.GetTempPath(), "s2f-ini-" + Guid.NewGuid().ToString("N"));
