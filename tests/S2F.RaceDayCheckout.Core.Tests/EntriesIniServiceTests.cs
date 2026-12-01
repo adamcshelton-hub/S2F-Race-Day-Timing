@@ -110,8 +110,9 @@ public class EntriesIniServiceTests
             Selected Message    Anonymous
             """;
 
-        var updated = EntriesIniService.ApplyDuplicateBestPractice(previous);
-        var again = EntriesIniService.ApplyDuplicateBestPractice(updated);
+        var updated = EntriesIniService.ApplyDuplicateBestPractice(previous).Replace("\r\n", "\n");
+        var again = EntriesIniService.ApplyDuplicateBestPractice(
+            EntriesIniService.ApplyDuplicateBestPractice(previous)).Replace("\r\n", "\n");
 
         Assert.Contains("Select              Bib\n<>\nSelected            Resultsid", updated);
         Assert.Contains("Select              Status\n=\nSelected            Status\nSelected Message    STARTING", updated);
