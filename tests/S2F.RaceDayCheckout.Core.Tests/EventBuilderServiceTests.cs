@@ -216,6 +216,46 @@ public class EventBuilderServiceTests
     }
 
     [Fact]
+    public async Task BuildAsync_DropsTimingEvents_FromCurrentEvent_KeepsTemplateEvent()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "s2f-ts-" + Guid.NewGuid().ToString("N"));
+        var current = Path.Combine(root, "Memphis", "2025 - Boulevard Bolt");
+        Directory.CreateDirectory(Path.Combine(current, "RUNSCORE"));
+        Directory.CreateDirectory(Path.Combine(current, "Extra"));
+        File.WriteAllText(Path.Combine(current, "RUNSCORE", "Entries.ini"), "race name................\n");
+        File.WriteAllText(Path.Combine(current, "RUNSCORE", "ENTRIES.FRM"), "frm");
+        File.WriteAllText(Path.Combine(current, "Boulevard.event"), "main");
+        File.WriteAllText(Path.Combine(current, "Boulevard-announcer.event"), "announcer");
+        File.WriteAllText(Path.Combine(current, "Extra", "Video.EVENT"), "video");
+
+        try
+        {
+            var result = await new EventBuilderService().BuildAsync(new EventBuildRequest
+            {
+                LibraryRoot = root,
+                Office = "Memphis",
+                SourceSessionPath = current,
+                RaceName = "Boulevard Bolt",
+                RaceDate = "11/01/2026",
+                ResultsId = "abc"
+            });
+
+            Assert.True(result.Success, result.Message);
+            Assert.True(result.MissingEventFile);
+            Assert.Empty(Directory.EnumerateFiles(result.SessionPath!, "*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".event", StringComparison.OrdinalIgnoreCase)
+                            || f.EndsWith(".EVENT", StringComparison.Ordinal)));
+            Assert.Equal("main", File.ReadAllText(Path.Combine(current, "Boulevard.event")));
+            Assert.Equal("announcer", File.ReadAllText(Path.Combine(current, "Boulevard-announcer.event")));
+            Assert.Equal("video", File.ReadAllText(Path.Combine(current, "Extra", "Video.EVENT")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public async Task BuildAsync_DropsResultTimes_KeepsEventDefinitions()
     {
         var root = Path.Combine(Path.GetTempPath(), "s2f-results-" + Guid.NewGuid().ToString("N"));
@@ -253,7 +293,10 @@ public class EventBuilderServiceTests
             Assert.Equal("<events><event name=\"5K\"/></events>", File.ReadAllText(Path.Combine(dest, "Events.xml")));
             Assert.Equal("listing-setup", File.ReadAllText(Path.Combine(dest, "results.lst")));
             Assert.True(File.Exists(Path.Combine(dest, "ENTRIES.FRM")));
-            Assert.Equal("mylaps", File.ReadAllText(Path.Combine(result.SessionPath!, "Pumpkin.event")));
+            Assert.True(result.MissingEventFile);
+            Assert.Null(result.PrimaryEventFile);
+            Assert.False(File.Exists(Path.Combine(result.SessionPath!, "Pumpkin.event")));
+            Assert.Equal("mylaps", File.ReadAllText(Path.Combine(prior, "Pumpkin.event")));
             Assert.Equal("old-order", File.ReadAllText(Path.Combine(runScore, "5K.FN2")));
             Assert.Equal("old-times", File.ReadAllText(Path.Combine(runScore, "5K.TM4")));
         }

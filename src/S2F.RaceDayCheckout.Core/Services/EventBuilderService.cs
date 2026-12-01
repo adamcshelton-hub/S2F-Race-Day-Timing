@@ -206,6 +206,12 @@ public sealed class EventBuilderService
         if (!TryStripPriorRaceData(dest, out var entriesError))
             return Fail(entriesError);
 
+        // A previous event's .event files are that race's Timing & Scoring databases.
+        // Templates may ship a starter .event; a past or current race must not.
+        if (!IsTemplatePack(request.LibraryRoot, request.SourceSessionPath)
+            && !TryStripTimingEvents(dest, out var timingError))
+            return Fail(timingError);
+
         if (!EntriesIniService.TryFindEntriesIni(dest, out var iniPath))
         {
             // Ensure RUNSCORE + blank Entries.ini so the three fields can still be written.
@@ -304,6 +310,58 @@ public sealed class EventBuilderService
 
         return true;
     }
+
+    /// <summary>True when the copy source is under Library\Templates.</summary>
+    private static bool IsTemplatePack(string libraryRoot, string sourceSessionPath)
+    {
+        var templatesRoot = Path.GetFullPath(GetTemplatesRoot(libraryRoot))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var source = Path.GetFullPath(sourceSessionPath);
+        return source.StartsWith(templatesRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Delete every MyLaps <c>.event</c> on the new pack. An empty stub is not a valid
+    /// database, so staff Save As a new Timing &amp; Scoring file into Active.
+    /// </summary>
+    private static bool TryStripTimingEvents(string sessionPath, out string error)
+    {
+        error = string.Empty;
+        if (!Directory.Exists(sessionPath))
+            return true;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(sessionPath, "*", SearchOption.AllDirectories)
+                         .Where(IsTimingEventFile)
+                         .ToList())
+            {
+                var attrs = File.GetAttributes(file);
+                if ((attrs & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(file, attrs & ~FileAttributes.ReadOnly);
+                File.Delete(file);
+            }
+
+            var left = Directory.EnumerateFiles(sessionPath, "*", SearchOption.AllDirectories)
+                .FirstOrDefault(IsTimingEventFile);
+            if (left is not null)
+            {
+                error = "Copied pack, but a Timing & Scoring .event is still there:\n" + left;
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "Copied pack, but couldn't remove Timing & Scoring .event files so this race can start clean:\n"
+                    + ex.Message + "\n\n" + sessionPath;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsTimingEventFile(string path) =>
+        Path.GetExtension(path).Equals(".event", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsPriorRaceData(string path) =>
         IsEntriesDatabase(path) || IsPriorResultFile(path);
