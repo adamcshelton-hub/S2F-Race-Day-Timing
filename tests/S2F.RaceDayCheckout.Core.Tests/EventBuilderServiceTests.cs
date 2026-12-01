@@ -216,6 +216,54 @@ public class EventBuilderServiceTests
     }
 
     [Fact]
+    public async Task BuildAsync_DropsResultTimes_KeepsEventDefinitions()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "s2f-results-" + Guid.NewGuid().ToString("N"));
+        var prior = Path.Combine(root, "Past Races", "Memphis Past Races", "2025", "Pumpkin Run");
+        var runScore = Path.Combine(prior, "RUNSCORE");
+        Directory.CreateDirectory(Path.Combine(runScore, "Lists"));
+        File.WriteAllText(Path.Combine(runScore, "Entries.ini"), "race name................\n");
+        File.WriteAllText(Path.Combine(runScore, "ENTRIES.FRM"), "frm");
+        File.WriteAllText(Path.Combine(runScore, "ENTRIES.DTA"), "old-entries");
+        File.WriteAllText(Path.Combine(runScore, "Events.xml"), "<events><event name=\"5K\"/></events>");
+        File.WriteAllText(Path.Combine(runScore, "5K.FN2"), "old-order");
+        File.WriteAllText(Path.Combine(runScore, "5K.TM4"), "old-times");
+        File.WriteAllText(Path.Combine(runScore, "Lists", "Finish.tm4"), "nested-times");
+        File.WriteAllText(Path.Combine(runScore, "results.lst"), "listing-setup");
+        File.WriteAllText(Path.Combine(prior, "Pumpkin.event"), "mylaps");
+
+        try
+        {
+            var result = await new EventBuilderService().BuildAsync(new EventBuildRequest
+            {
+                LibraryRoot = root,
+                Office = "Test Office",
+                SourceSessionPath = prior,
+                RaceName = "Pumpkin Run",
+                RaceDate = "10/17/2026",
+                ResultsId = "abc"
+            });
+
+            Assert.True(result.Success, result.Message);
+            var dest = Path.Combine(result.SessionPath!, "RUNSCORE");
+            Assert.False(File.Exists(Path.Combine(dest, "ENTRIES.DTA")));
+            Assert.False(File.Exists(Path.Combine(dest, "5K.FN2")));
+            Assert.False(File.Exists(Path.Combine(dest, "5K.TM4")));
+            Assert.False(File.Exists(Path.Combine(dest, "Lists", "Finish.tm4")));
+            Assert.Equal("<events><event name=\"5K\"/></events>", File.ReadAllText(Path.Combine(dest, "Events.xml")));
+            Assert.Equal("listing-setup", File.ReadAllText(Path.Combine(dest, "results.lst")));
+            Assert.True(File.Exists(Path.Combine(dest, "ENTRIES.FRM")));
+            Assert.Equal("mylaps", File.ReadAllText(Path.Combine(result.SessionPath!, "Pumpkin.event")));
+            Assert.Equal("old-order", File.ReadAllText(Path.Combine(runScore, "5K.FN2")));
+            Assert.Equal("old-times", File.ReadAllText(Path.Combine(runScore, "5K.TM4")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public async Task BuildAsync_FailsWhenDestinationExists()
     {
         var root = Path.Combine(Path.GetTempPath(), "s2f-build-" + Guid.NewGuid().ToString("N"));

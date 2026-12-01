@@ -200,7 +200,10 @@ public sealed class EventBuilderService
 
         // Prior-race entries.dta would open as this event's database. RunScore creates a
         // clean one from ENTRIES.FRM the next time the event is opened.
-        if (!TryRemoveEntriesDatabases(dest, out var entriesError))
+        // Results are a second store: *.FN2 is finish order and *.TM4 is the times.
+        // RunScore loads both on open, and listings read times from *.TM4. Events.xml
+        // keeps the result names; RunScore recreates empty result files from that list.
+        if (!TryStripPriorRaceData(dest, out var entriesError))
             return Fail(entriesError);
 
         if (!EntriesIniService.TryFindEntriesIni(dest, out var iniPath))
@@ -257,10 +260,11 @@ public sealed class EventBuilderService
     }
 
     /// <summary>
-    /// Delete <c>entries.dta</c> anywhere under the new pack's RUNSCORE folder.
-    /// Leaves the source event alone. Fails the build if a copy is still there so it is not published.
+    /// Delete prior-race data under the new pack's RUNSCORE folder: <c>entries.dta</c>,
+    /// and each result's <c>*.FN2</c> / <c>*.TM4</c>. Leaves <c>Events.xml</c> and the source event.
+    /// Fails the build if a copy is still there so it is not published.
     /// </summary>
-    private static bool TryRemoveEntriesDatabases(string sessionPath, out string error)
+    private static bool TryStripPriorRaceData(string sessionPath, out string error)
     {
         error = string.Empty;
         var runScore = Path.Combine(sessionPath, PathService.RunScoreFolderName);
@@ -271,7 +275,7 @@ public sealed class EventBuilderService
         {
             foreach (var file in Directory.EnumerateFiles(runScore, "*", SearchOption.AllDirectories))
             {
-                if (!IsEntriesDatabase(file))
+                if (!IsPriorRaceData(file))
                     continue;
                 var attrs = File.GetAttributes(file);
                 if ((attrs & FileAttributes.ReadOnly) != 0)
@@ -281,16 +285,19 @@ public sealed class EventBuilderService
 
             foreach (var file in Directory.EnumerateFiles(runScore, "*", SearchOption.AllDirectories))
             {
-                if (!IsEntriesDatabase(file))
+                if (!IsPriorRaceData(file))
                     continue;
-                error = "Copied pack, but entries.dta is still there. RunScore needs that file gone so it can create a clean one:\n"
-                        + sessionPath;
+                error = IsEntriesDatabase(file)
+                    ? "Copied pack, but entries.dta is still there. RunScore needs that file gone so it can create a clean one:\n"
+                      + sessionPath
+                    : "Copied pack, but a prior result file is still there. RunScore loads .FN2 order and .TM4 times when the race opens:\n"
+                      + file;
                 return false;
             }
         }
         catch (Exception ex)
         {
-            error = "Copied pack, but couldn't remove entries.dta so RunScore can start clean:\n"
+            error = "Copied pack, but couldn't remove entries.dta or prior result times so RunScore can start clean:\n"
                     + ex.Message + "\n\n" + sessionPath;
             return false;
         }
@@ -298,8 +305,22 @@ public sealed class EventBuilderService
         return true;
     }
 
+    private static bool IsPriorRaceData(string path) =>
+        IsEntriesDatabase(path) || IsPriorResultFile(path);
+
     private static bool IsEntriesDatabase(string path) =>
         string.Equals(Path.GetFileName(path), "entries.dta", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Per-event Results RunScore writes beside <c>Events.xml</c>.
+    /// <c>.FN2</c> is finish order; <c>.TM4</c> is finish times in hundredths of a second.
+    /// </summary>
+    private static bool IsPriorResultFile(string path)
+    {
+        var ext = Path.GetExtension(path);
+        return ext.Equals(".fn2", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".tm4", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string SanitizeFolderSegment(string name)
     {
