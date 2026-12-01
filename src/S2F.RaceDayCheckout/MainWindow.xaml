@@ -1764,6 +1764,10 @@
                 </Style>
               </Button.Style>
             </Button>
+            <Button Content="Refresh Events" Style="{StaticResource FooterSecondaryButton}"
+                    MinWidth="150" Margin="0,0,12,0" Click="AdminRefreshEvents_Click"
+                    Visibility="{Binding IsAdminEventsSession, Converter={StaticResource BoolVis}}"
+                    ToolTip="Re-list this office from OneDrive only — new events in, moved/Past Races events out."/>
             <Button Content="Continue" Width="160" Margin="0,0,12,0" Click="AdminSessionContinue_Click"
                     Visibility="{Binding IsAdminEventsSession, Converter={StaticResource BoolVis}}"
                     ToolTip="Enter — continue with the selected race">

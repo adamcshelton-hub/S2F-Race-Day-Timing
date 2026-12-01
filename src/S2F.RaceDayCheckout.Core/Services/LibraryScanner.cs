@@ -62,6 +62,44 @@ public sealed class LibraryScanner
     }
 
     /// <summary>
+    /// Immediate office folders that are not a race and contain no race.
+    /// An empty Race Group on OneDrive has no RUNSCORE, so <see cref="ListSessions"/> skips it.
+    /// </summary>
+    public IReadOnlyList<EventPackInfo> ListEmptyRaceGroups(string libraryRoot, string office)
+    {
+        if (string.IsNullOrWhiteSpace(office) || !_paths.IsAllowedOfficeFolder(office))
+            return Array.Empty<EventPackInfo>();
+
+        var officePath = Path.Combine(libraryRoot, office);
+        if (!Directory.Exists(officePath))
+            return Array.Empty<EventPackInfo>();
+
+        var results = new List<EventPackInfo>();
+        foreach (var child in ListImmediateChildFolders(officePath))
+        {
+            if (_paths.IsSessionLeaf(child))
+                continue;
+            if (LibrarySessionCache.EnumerateLocalSessionLeaves(child).Any())
+                continue;
+
+            var name = Path.GetFileName(child);
+            results.Add(new EventPackInfo
+            {
+                Office = office,
+                ParentEvent = name,
+                SessionName = name,
+                RelativePath = name,
+                Path = child,
+                IsEmptyRaceGroup = true
+            });
+        }
+
+        return results
+            .OrderBy(e => e.SessionName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
     /// Past Races drill-down: immediate child folders that are not session leaves,
     /// plus session leaves directly under <paramref name="folderPath"/> (not deep).
     /// </summary>

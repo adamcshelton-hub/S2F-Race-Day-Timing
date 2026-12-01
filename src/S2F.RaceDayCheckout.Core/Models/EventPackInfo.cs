@@ -44,6 +44,11 @@ public sealed class EventPackInfo
     /// <summary>True when this row is a Past Races (or similar) folder to open, not a checkoutable session.</summary>
     public bool IsNavigationFolder { get; init; }
 
+    /// <summary>
+    /// Top-level office folder with no race inside yet. Edit Current Event lists it so staff can add the first race.
+    /// </summary>
+    public bool IsEmptyRaceGroup { get; init; }
+
     public string DisplayName =>
         IsNavigationFolder
             ? SessionName

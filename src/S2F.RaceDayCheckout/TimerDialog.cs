@@ -1049,7 +1049,8 @@ public static class TimerDialog
             FontSize = 22,
             Padding = new Thickness(12, 10, 12, 10),
             HorizontalContentAlignment = HorizontalAlignment.Center,
-            MinHeight = 48
+            MinHeight = 48,
+            MaxLength = verifyCompanyPin ? AppSettings.DefaultAdminPin.Length : 0
         };
         stack.Children.Add(box);
 
@@ -1098,6 +1099,26 @@ public static class TimerDialog
             {
                 Submit();
                 e.Handled = true;
+            }
+        };
+
+        // Fourth matching digit unlocks. A wrong fourth digit shows the error without Enter.
+        var submitting = false;
+        box.PasswordChanged += (_, _) =>
+        {
+            if (submitting || !verifyCompanyPin)
+                return;
+            if (box.Password.Length < AppSettings.DefaultAdminPin.Length)
+                return;
+
+            submitting = true;
+            try
+            {
+                Submit();
+            }
+            finally
+            {
+                submitting = false;
             }
         };
 

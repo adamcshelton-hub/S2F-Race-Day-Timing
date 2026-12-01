@@ -584,7 +584,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 AdminEventsSubStep.Office => "Pick an office to mark the main timing .event.",
                 AdminEventsSubStep.Session => _adminOffice is null
                     ? "Pick the event to configure."
-                    : $"Office: {_adminOffice} — pick the event to configure.",
+                    : $"Office: {_adminOffice} — pick a race to configure, or an empty Race Group to add its first race.",
                 AdminEventsSubStep.Assign => _adminSession is null
                     ? "Mark the main timing .event, then Save."
                     : AdminEventFiles.Count == 0
@@ -4935,8 +4935,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 // Same EnsureOfficeSessions cache as Timing — skip Graph if that office was already indexed.
                 await EnsureOfficeSessionsFromGraphIfNeededAsync(office, manageBusy: false)
                     .ConfigureAwait(true);
-                foreach (var session in _scanner.ListSessions(_settings.LibraryRoot, office))
-                    _adminSessionSource.Add(session);
+                LoadAdminOfficeSessionSource(office);
                 ApplyAdminListFilter();
             }
         }
@@ -4952,6 +4951,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // Busy covers office→events load — ignore laggy double-clicks that land on a row.
         if (Busy || session is null || !IsAdminEditCurrentEvent)
             return;
+
+        if (session.IsEmptyRaceGroup)
+        {
+            StartAddRaceUnderGroup(session.Office, session.ParentEvent);
+            return;
+        }
 
         if (session.IsNavigationFolder)
         {
@@ -6097,9 +6102,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
             ResetAdminAssignUi();
             _adminEventsSubStep = AdminEventsSubStep.Session;
-            _adminSessionSource.Clear();
-            foreach (var session in _scanner.ListSessions(_settings.LibraryRoot, office))
-                _adminSessionSource.Add(session);
+            LoadAdminOfficeSessionSource(office);
             ApplyAdminListFilter();
             NotifyAdminSection();
         }
@@ -6122,8 +6125,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (!ShowAddRaceToGroup || _adminSession is null)
             return;
 
-        var office = _adminSession.Office;
-        var parent = _adminSession.ParentEvent;
+        StartAddRaceUnderGroup(_adminSession.Office, _adminSession.ParentEvent);
+    }
+
+    /// <summary>
+    /// Races plus empty Race Group folders for Edit Current Event.
+    /// Race-day checkout keeps <see cref="LibraryScanner.ListSessions"/> only.
+    /// </summary>
+    private void LoadAdminOfficeSessionSource(string office)
+    {
+        _adminSessionSource.Clear();
+        foreach (var session in _scanner.ListSessions(_settings.LibraryRoot, office)
+                     .Concat(_scanner.ListEmptyRaceGroups(_settings.LibraryRoot, office))
+                     .OrderBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase))
+            _adminSessionSource.Add(session);
+    }
+
+    /// <summary>
+    /// Setup New Event, already inside this Race Group folder. Skips layout, office, and naming
+    /// so the new race uses the existing folder name (does not add a second year prefix).
+    /// </summary>
+    private void StartAddRaceUnderGroup(string office, string parent)
+    {
+        if (string.IsNullOrWhiteSpace(office) || string.IsNullOrWhiteSpace(parent))
+            return;
 
         _adminSection = AdminSection.SetupNewEvent;
         EnsureLocalRoots();
@@ -6369,6 +6394,68 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _raceDayListFilter = string.Empty;
         OnPropertyChanged(nameof(RaceDayListFilter));
         ApplyRaceDayListFilter();
+    }
+
+    /// <summary>
+    /// Edit Current Event list: re-index the office (or Past Races folder) on screen.
+    /// Drops the this-run cache so a folder added on OneDrive shows up without leaving Admin.
+    /// </summary>
+    public async Task RefreshAdminEventsAsync()
+    {
+        if (Busy || !IsAdminEventsSession || string.IsNullOrWhiteSpace(_adminOffice))
+            return;
+
+        if (!_cloud.IsAvailable)
+        {
+            Alert("Refresh Events", "Sign in to OneDrive first (Admin → Settings).");
+            return;
+        }
+
+        if (IsAdminPastRacesBrowse)
+        {
+            var key = PastRacesCacheKey(_adminPastRacesRelative);
+            _graphIndexedOffices.Remove(key);
+            _graphIndexedOffices.Remove(EventNamesCacheKey(key));
+            await RefreshPastRacesLevelAtAsync(_adminPastRacesRelative, key, force: true)
+                .ConfigureAwait(true);
+            LoadAdminPastRacesBrowser();
+            ApplyAdminListFilter();
+            NotifyAdminSection();
+            return;
+        }
+
+        _graphIndexedOffices.Remove(_adminOffice);
+        _graphIndexedOffices.Remove(EventNamesCacheKey(_adminOffice));
+        try
+        {
+            Busy = true;
+            BusyTitle = $"Loading events for {_adminOffice}…";
+            var result = await _cloud.RefreshOfficeSessionsAsync(
+                    _settings.LibraryRoot,
+                    _settings.GraphDriveRoot,
+                    _adminOffice,
+                    new Progress<string>(s => Status = s),
+                    protectSessionPath: Active?.LibrarySessionPath)
+                .ConfigureAwait(true);
+            Status = result.Message;
+            if (!result.Success)
+                Alert("OneDrive events", result.Message);
+            else
+                _graphIndexedOffices.Add(_adminOffice);
+        }
+        catch (Exception ex)
+        {
+            Alert("OneDrive events", ex.Message);
+        }
+        finally
+        {
+            if (Busy && !BusyNeedsAcknowledge)
+                ClearBusy();
+        }
+
+        LoadAdminOfficeSessionSource(_adminOffice);
+        ApplyAdminListFilter();
+        NotifyAdminSection();
     }
 
     /// <summary>Clear this-run Graph cache for the current office / Past Races folder and reload.</summary>

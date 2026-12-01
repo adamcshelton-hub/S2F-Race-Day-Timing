@@ -2130,14 +2130,11 @@ public sealed class GraphDriveSyncService : ICloudLibrarySync
         string? protectSessionPath,
         CancellationToken cancellationToken)
     {
-        var remote = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var index = await IndexOfficeRemoteAsync(officeCloud, cancellationToken).ConfigureAwait(false);
         var created = 0;
-        await foreach (var sessionRel in EnumerateRemoteSessionLeavesAsync(officeCloud, "", cancellationToken)
-                           .ConfigureAwait(false))
+        foreach (var sessionRel in index.SessionRelativePaths)
         {
-            var normalized = sessionRel.Replace('\\', '/').Trim('/');
-            remote.Add(normalized);
-            var localSession = Path.Combine(officeLocal, normalized.Replace('/', Path.DirectorySeparatorChar));
+            var localSession = Path.Combine(officeLocal, sessionRel.Replace('/', Path.DirectorySeparatorChar));
             var runScore = Path.Combine(localSession, PathService.RunScoreFolderName);
             if (!Directory.Exists(runScore))
             {
@@ -2148,10 +2145,101 @@ public sealed class GraphDriveSyncService : ICloudLibrarySync
 
         // Only after a complete remote enumeration (cancellation throws before here).
         // If remote is empty, still prune orphans (office verified to exist by caller) —
-        // e.g. every event was moved to Past Races.
-        var pruned = LibrarySessionCache.PruneSessionsNotOnRemote(officeLocal, remote, protectSessionPath);
-        return (created, pruned, remote.Count);
+        // e.g. every event was moved to Past Races. Session prune can delete an empty parent;
+        // recreate Race Group folders after that so an empty group on OneDrive stays local.
+        var pruned = LibrarySessionCache.PruneSessionsNotOnRemote(
+            officeLocal, index.SessionRelativePaths, protectSessionPath);
+        pruned += LibrarySessionCache.PruneEmptyImmediateFoldersNotOnRemote(
+            officeLocal, index.TopLevelFolderNames, protectSessionPath);
+
+        // Empty Race Group: folder exists on OneDrive with no race inside. Do not invent RUNSCORE
+        // or it would show up as a flat race. The admin list reads the bare folder.
+        foreach (var groupName in index.EmptyRaceGroupNames)
+        {
+            var localGroup = Path.Combine(officeLocal, groupName);
+            if (!Directory.Exists(localGroup))
+                Directory.CreateDirectory(localGroup);
+        }
+
+        return (created, pruned, index.SessionRelativePaths.Count);
     }
+
+    private sealed class OfficeRemoteIndex
+    {
+        public HashSet<string> SessionRelativePaths { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> EmptyRaceGroupNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> TopLevelFolderNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// One office: session leaves (contain RUNSCORE) and top-level folders that contain none.
+    /// Same children lists as before — an empty Race Group is the folder whose walk finds no race.
+    /// </summary>
+    private async Task<OfficeRemoteIndex> IndexOfficeRemoteAsync(
+        string officeCloud,
+        CancellationToken cancellationToken)
+    {
+        var index = new OfficeRemoteIndex();
+        var children = await ListChildItemsAsync(officeCloud, cancellationToken).ConfigureAwait(false) ?? [];
+        foreach (var child in children.Where(c => c.IsFolder && !string.IsNullOrWhiteSpace(c.Name)))
+        {
+            var name = child.Name!;
+            index.TopLevelFolderNames.Add(name);
+            if (IsSkippedRemoteRaceFolder(name))
+                continue;
+            await WalkRemoteRaceFolderAsync(officeCloud, name, index, cancellationToken).ConfigureAwait(false);
+        }
+
+        return index;
+    }
+
+    private async Task WalkRemoteRaceFolderAsync(
+        string officeCloud,
+        string relativeUnderOffice,
+        OfficeRemoteIndex index,
+        CancellationToken cancellationToken)
+    {
+        var cloudPath = JoinDrivePath(officeCloud, relativeUnderOffice);
+        var children = await ListChildItemsAsync(cloudPath, cancellationToken).ConfigureAwait(false) ?? [];
+
+        if (children.Any(c =>
+                c.IsFolder
+                && string.Equals(c.Name, PathService.RunScoreFolderName, StringComparison.OrdinalIgnoreCase)))
+        {
+            index.SessionRelativePaths.Add(relativeUnderOffice.Replace('\\', '/').Trim('/'));
+            return;
+        }
+
+        foreach (var child in children.Where(c => c.IsFolder && !string.IsNullOrWhiteSpace(c.Name)))
+        {
+            var name = child.Name!;
+            if (IsSkippedRemoteRaceFolder(name))
+                continue;
+
+            var nextRel = relativeUnderOffice.Replace('\\', '/').Trim('/') + "/" + name;
+            await WalkRemoteRaceFolderAsync(officeCloud, nextRel, index, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        // Top-level only. A group that contains a race is already a parent of a session path.
+        var top = relativeUnderOffice.Replace('\\', '/').Trim('/');
+        if (top.Contains('/'))
+            return;
+        if (index.SessionRelativePaths.Contains(top))
+            return;
+        if (index.SessionRelativePaths.Any(path =>
+                path.StartsWith(top + "/", StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        index.EmptyRaceGroupNames.Add(top);
+    }
+
+    private static bool IsSkippedRemoteRaceFolder(string name) =>
+        string.Equals(name, PathService.RunScoreFolderName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, SharedFolderLinkService.DbsFolderName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Pre-Race", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("._", StringComparison.Ordinal)
+        || name.Equals(PathService.AutosaveFolderName, StringComparison.OrdinalIgnoreCase);
 
     public static string FormatOfficeListMessage(int found, int removed)
     {
@@ -2191,45 +2279,6 @@ public sealed class GraphDriveSyncService : ICloudLibrarySync
         return remoteCount == 1
             ? $"{officeName}: 1 race — list up to date."
             : $"{officeName}: {remoteCount} races — list up to date.";
-    }
-
-    private async IAsyncEnumerable<string> EnumerateRemoteSessionLeavesAsync(
-        string officeCloud,
-        string relativeUnderOffice,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        var cloudPath = string.IsNullOrEmpty(relativeUnderOffice)
-            ? officeCloud
-            : JoinDrivePath(officeCloud, relativeUnderOffice);
-        var children = await ListChildItemsAsync(cloudPath, cancellationToken).ConfigureAwait(false) ?? [];
-
-        var hasRunScore = children.Any(c =>
-            c.IsFolder
-            && string.Equals(c.Name, PathService.RunScoreFolderName, StringComparison.OrdinalIgnoreCase));
-
-        if (hasRunScore)
-        {
-            yield return relativeUnderOffice.Replace('\\', '/');
-            yield break;
-        }
-
-        foreach (var child in children.Where(c => c.IsFolder && !string.IsNullOrWhiteSpace(c.Name)))
-        {
-            var name = child.Name!;
-            if (string.Equals(name, PathService.RunScoreFolderName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, SharedFolderLinkService.DbsFolderName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Pre-Race", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith("._", StringComparison.Ordinal)
-                || name.Equals(PathService.AutosaveFolderName, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var nextRel = string.IsNullOrEmpty(relativeUnderOffice)
-                ? name
-                : relativeUnderOffice + "/" + name;
-            await foreach (var leaf in EnumerateRemoteSessionLeavesAsync(officeCloud, nextRel, cancellationToken)
-                               .ConfigureAwait(false))
-                yield return leaf;
-        }
     }
 
     private async Task<bool> FolderExistsAsync(string drivePath, CancellationToken cancellationToken)

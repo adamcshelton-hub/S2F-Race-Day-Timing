@@ -109,6 +109,34 @@ public class LibraryScannerTests
     }
 
     [Fact]
+    public void ListEmptyRaceGroups_ShowsBareFolder_SkipsRacesAndHidden()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "s2f-empty-group-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Memphis", "2026 - Rocket City Marathon"));
+            Directory.CreateDirectory(Path.Combine(root, "Memphis", "2026 - Boulevard Bolt", "RUNSCORE"));
+            Directory.CreateDirectory(Path.Combine(root, "Memphis", "2026 - LRM Weekend", "Sunday", "RUNSCORE"));
+            Directory.CreateDirectory(Path.Combine(root, "Memphis", "._s2f"));
+
+            var scanner = new LibraryScanner(new PathService(), new CheckoutLockService(new PathService(), new MachineIdentity()));
+            var groups = scanner.ListEmptyRaceGroups(root, "Memphis");
+            var sessions = scanner.ListSessions(root, officeFilter: "Memphis");
+
+            Assert.Single(groups);
+            Assert.Equal("2026 - Rocket City Marathon", groups[0].DisplayName);
+            Assert.True(groups[0].IsEmptyRaceGroup);
+            Assert.DoesNotContain(sessions, s => s.IsEmptyRaceGroup);
+            Assert.Contains(sessions, s => s.DisplayName == "2026 - Boulevard Bolt");
+            Assert.Contains(sessions, s => s.DisplayName == "2026 - LRM Weekend / Sunday");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public void HidesAutosaveFoldersEvenWhenTheyContainRunScore()
     {
         var root = Path.Combine(Path.GetTempPath(), "s2f-lib-" + Guid.NewGuid().ToString("N"));

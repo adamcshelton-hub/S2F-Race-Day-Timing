@@ -939,6 +939,9 @@ public partial class MainWindow : Window
     private async void AdminOffice_DoubleClick(object sender, MouseButtonEventArgs e) =>
         await _vm.SelectAdminOfficeAsync(AdminOfficeList.SelectedItem as string);
 
+    private async void AdminRefreshEvents_Click(object sender, RoutedEventArgs e) =>
+        await _vm.RefreshAdminEventsAsync();
+
     private async void AdminSessionContinue_Click(object sender, RoutedEventArgs e) =>
         await _vm.SelectAdminSessionAsync(AdminSessionList.SelectedItem as EventPackInfo);
 

@@ -104,6 +104,35 @@ public class LibrarySessionCacheTests
     }
 
     [Fact]
+    public void PruneEmptyImmediate_RemovesAbsentEmptyFolder_KeepsRemoteAndNonEmpty()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "s2f-empty-prune-" + Guid.NewGuid().ToString("N"));
+        var keep = Path.Combine(root, "2026 - Rocket City Marathon");
+        var gone = Path.Combine(root, "2025 - Old Group");
+        var withFile = Path.Combine(root, "Notes");
+        Directory.CreateDirectory(keep);
+        Directory.CreateDirectory(gone);
+        Directory.CreateDirectory(withFile);
+        File.WriteAllText(Path.Combine(withFile, "readme.txt"), "x");
+
+        try
+        {
+            var pruned = LibrarySessionCache.PruneEmptyImmediateFoldersNotOnRemote(
+                root,
+                ["2026 - Rocket City Marathon", "._s2f"]);
+
+            Assert.Equal(1, pruned);
+            Assert.True(Directory.Exists(keep));
+            Assert.False(Directory.Exists(gone));
+            Assert.True(File.Exists(Path.Combine(withFile, "readme.txt")));
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public void PruneOffices_RemovesConfirmedAbsent_KeepsOthers()
     {
         var root = Path.Combine(Path.GetTempPath(), "s2f-offices-" + Guid.NewGuid().ToString("N"));
