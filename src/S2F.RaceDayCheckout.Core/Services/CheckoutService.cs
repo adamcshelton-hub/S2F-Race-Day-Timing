@@ -339,6 +339,54 @@ public sealed class CheckoutService
             }
         }
 
+        // Pack download skips ._checkin except Manual Backup, so live guns are a separate
+        // pair of GETs after the lock is ours. race-starts.json wins. If it did not arrive,
+        // guntimes.csv already copied into Active is applied onto the local clocks.
+        var gunPull = new CloudSyncResult();
+        if (useGraph)
+        {
+            statusProgress?.Report("Downloading gun times…");
+            try
+            {
+                gunPull = await _cloud.DownloadLiveGunTimesAsync(
+                    request.Pack.Path,
+                    request.Settings.LibraryRoot,
+                    request.Settings.GraphDriveRoot,
+                    activeRunScore,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                gunPull = new CloudSyncResult { Success = false, Message = ex.Message };
+            }
+        }
+
+        var activeCsvPath = Path.Combine(activeRunScore, GunTimesCsv.FileName);
+        string? activeCsvText = null;
+        if (!gunPull.RaceStartsUpdated && File.Exists(activeCsvPath))
+        {
+            try { activeCsvText = File.ReadAllText(activeCsvPath); }
+            catch { activeCsvText = null; }
+        }
+
+        var raceStarts = LiveGunTimesHandoff.Resolve(
+            RaceStartsStore.Load(request.Pack.Path),
+            gunPull.RaceStartsUpdated,
+            activeCsvText);
+        try
+        {
+            GunTimesCsv.Write(activeRunScore, raceStarts);
+            // Library is mirrored onto Active on a normal checkout. Keep the same csv there
+            // so that copy cannot put an older gun file back.
+            if (Directory.Exists(libraryRunScore))
+                GunTimesCsv.Write(libraryRunScore, raceStarts);
+        }
+        catch { /* Active still opens; the next gun save rewrites the csv. */ }
+
         var active = new ActiveCheckout
         {
             Office = request.Pack.Office,
@@ -354,8 +402,8 @@ public sealed class CheckoutService
             Role = CheckoutRole.Timing,
             ScopedPaths = scoped,
             CheckedOutAt = DateTimeOffset.UtcNow,
-            // Seed from pack (Admin setup / prior Finish write-back). Timers may edit on site.
-            RaceStarts = RaceStartsStore.Load(request.Pack.Path)
+            // Fresh OneDrive guns when the pull landed; otherwise local clocks plus any csv on Active.
+            RaceStarts = raceStarts
         };
         _activeStore.Save(active);
 

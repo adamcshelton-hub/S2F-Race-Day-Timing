@@ -75,14 +75,44 @@ public static class RaceStartsStore
             {
                 Category = (s.Category ?? string.Empty).Trim(),
                 StartTimeOfDay = StripToMinute(s.StartTimeOfDay),
-                GunStartTimeOfDay = s.GunStartTimeOfDay is { } gun ? StripToCentisecond(gun) : null
+                GunStartTimeOfDay = s.GunStartTimeOfDay is { } gun ? StripToCentisecond(gun) : null,
+                GunHistory = GunTimeHistory.Normalize(s.GunHistory)
             })
             .GroupBy(DedupKey, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
+            .Select(MergeDuplicate)
             .OrderBy(s => s.StartTimeOfDay)
             .ThenBy(s => s.GunStartTimeOfDay ?? TimeSpan.Zero)
             .ThenBy(s => s.Category, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static RaceStartEntry MergeDuplicate(IEnumerable<RaceStartEntry> group)
+    {
+        RaceStartEntry? first = null;
+        List<GunTimeRevision>? history = null;
+        var count = 0;
+        foreach (var entry in group)
+        {
+            count++;
+            first ??= entry;
+            if (entry.GunHistory is not { Count: > 0 })
+                continue;
+            history ??= new List<GunTimeRevision>();
+            history.AddRange(entry.GunHistory);
+        }
+
+        if (first is null)
+            throw new InvalidOperationException("Duplicate clock group was empty.");
+        if (count == 1)
+            return first;
+
+        return new RaceStartEntry
+        {
+            Category = first.Category,
+            StartTimeOfDay = first.StartTimeOfDay,
+            GunStartTimeOfDay = first.GunStartTimeOfDay,
+            GunHistory = GunTimeHistory.Normalize(history)
+        };
     }
 
     private static string DedupKey(RaceStartEntry s)

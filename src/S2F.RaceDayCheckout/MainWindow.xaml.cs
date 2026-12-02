@@ -22,6 +22,9 @@ public partial class MainWindow : Window
     private string? _lastAdminFocusKey;
     /// <summary>When true, hour GotFocus keeps caret at end (Backspace from empty MM) instead of SelectAll.</summary>
     private bool _raceStartHourCaretAtEnd;
+    private bool _gunHourCaretAtEnd;
+    private bool _gunMinuteCaretAtEnd;
+    private bool _gunSecondCaretAtEnd;
 
     public MainWindow()
     {
@@ -472,6 +475,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RaceStartShowClock_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })
+            row.ShowGunHistory = false;
+    }
+
+    private void RaceStartShowHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })
+            row.ShowGunHistory = true;
+    }
+
     private void CaptureGunStart_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })
@@ -488,6 +503,184 @@ public partial class MainWindow : Window
     {
         if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })
             _vm.CopyGunStart(row);
+    }
+
+    private void SaveGunStart_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })
+            _vm.CommitTypedGun(row, announceInvalid: true);
+    }
+
+    private void RaceStartGunField_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RaceStartRowViewModel row })
+            return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (Keyboard.FocusedElement is FrameworkElement fe
+                && ReferenceEquals(fe.DataContext, row)
+                && fe.Tag is "GunHour" or "GunMinute" or "GunSecond" or "GunFraction" or "SaveGun")
+                return;
+            _vm.CommitTypedGun(row, announceInvalid: false);
+        });
+    }
+
+    private void RaceStartGunArea_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RaceStartRowViewModel row } root)
+            return;
+        if (!row.ShowGunHourPlaceholder || !row.ShowGunMinutePlaceholder
+            || !row.ShowGunSecondPlaceholder || !row.ShowGunFractionPlaceholder)
+            return;
+        if (FindTaggedTextBoxNear(root, "GunHour") is not { } hour)
+            return;
+        hour.Focus();
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            hour.CaretIndex = 0;
+            hour.SelectionLength = 0;
+        });
+        e.Handled = true;
+    }
+
+    private void RaceStartGunPart_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox box)
+            return;
+
+        if (box.Tag is "GunMinute" or "GunSecond" or "GunFraction"
+            && box.DataContext is RaceStartRowViewModel { ShowGunHourPlaceholder: true }
+            && FindTaggedTextBoxNear(box, "GunHour") is { } hour)
+        {
+            hour.Focus();
+            return;
+        }
+
+        if (box.Tag is "GunSecond" or "GunFraction"
+            && box.DataContext is RaceStartRowViewModel { ShowGunMinutePlaceholder: true }
+            && FindTaggedTextBoxNear(box, "GunMinute") is { } minute)
+        {
+            minute.Focus();
+            return;
+        }
+
+        if (box.Tag is "GunFraction"
+            && box.DataContext is RaceStartRowViewModel { ShowGunSecondPlaceholder: true }
+            && FindTaggedTextBoxNear(box, "GunSecond") is { } second)
+        {
+            second.Focus();
+            return;
+        }
+
+        var caretAtEnd = box.Tag switch
+        {
+            "GunHour" => _gunHourCaretAtEnd,
+            "GunMinute" => _gunMinuteCaretAtEnd,
+            "GunSecond" => _gunSecondCaretAtEnd,
+            _ => false
+        };
+        _gunHourCaretAtEnd = false;
+        _gunMinuteCaretAtEnd = false;
+        _gunSecondCaretAtEnd = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (caretAtEnd)
+            {
+                box.CaretIndex = box.Text.Length;
+                box.SelectionLength = 0;
+                return;
+            }
+
+            if (box.Text.Length == 0)
+            {
+                box.CaretIndex = 0;
+                box.SelectionLength = 0;
+                return;
+            }
+
+            box.SelectAll();
+        });
+    }
+
+    private void RaceStartGunPart_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox { IsKeyboardFocusWithin: true, Tag: string tag } box || box.Text.Length < 2)
+            return;
+        var next = tag switch
+        {
+            "GunHour" => "GunMinute",
+            "GunMinute" => "GunSecond",
+            "GunSecond" => "GunFraction",
+            _ => null
+        };
+        if (next is null)
+            return;
+        FindTaggedTextBoxNear(box, next)?.Focus();
+    }
+
+    private void RaceStartGunPart_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox box)
+            return;
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (box.DataContext is RaceStartRowViewModel row)
+                _vm.CommitTypedGun(row, announceInvalid: true);
+            return;
+        }
+
+        var next = box.Tag switch
+        {
+            "GunHour" => "GunMinute",
+            "GunMinute" => "GunSecond",
+            "GunSecond" => "GunFraction",
+            _ => null
+        };
+        var previous = box.Tag switch
+        {
+            "GunMinute" => "GunHour",
+            "GunSecond" => "GunMinute",
+            "GunFraction" => "GunSecond",
+            _ => null
+        };
+
+        if (next is not null && e.Key is Key.OemPeriod or Key.OemSemicolon or Key.Decimal)
+        {
+            e.Handled = true;
+            FindTaggedTextBoxNear(box, next)?.Focus();
+            return;
+        }
+
+        if (e.Key == Key.Tab && (Keyboard.Modifiers & ModifierKeys.Shift) == 0 && next is not null)
+        {
+            if (box.Tag is "GunMinute" && box.Text.Length == 0)
+            {
+                e.Handled = true;
+                box.Focus();
+                return;
+            }
+
+            e.Handled = true;
+            FindTaggedTextBoxNear(box, next)?.Focus();
+            return;
+        }
+
+        if (previous is null || e.Key != Key.Back || box.CaretIndex != 0 || box.SelectionLength != 0 || box.Text.Length > 0)
+            return;
+
+        e.Handled = true;
+        var prior = FindTaggedTextBoxNear(box, previous);
+        if (prior is null)
+            return;
+        if (previous == "GunHour")
+            _gunHourCaretAtEnd = true;
+        else if (previous == "GunMinute")
+            _gunMinuteCaretAtEnd = true;
+        else
+            _gunSecondCaretAtEnd = true;
+        prior.Focus();
     }
 
     private void RaceStartClockField_LostFocus(object sender, RoutedEventArgs e)

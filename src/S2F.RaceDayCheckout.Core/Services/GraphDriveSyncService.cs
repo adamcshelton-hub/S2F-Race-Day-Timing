@@ -857,6 +857,140 @@ public sealed class GraphDriveSyncService : ICloudLibrarySync
         }
     }
 
+    public async Task<CloudSyncResult> UploadLiveGunTimesAsync(
+        string librarySessionPath,
+        string libraryRoot,
+        string graphDriveRoot,
+        string gunTimesCsvPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_tokens.IsSignedIn)
+            return new CloudSyncResult { Success = true, Message = "Saved on this laptop. Sign in to OneDrive to sync gun times." };
+
+        var startsLocal = RaceStartsStore.GetPath(librarySessionPath);
+        if (!File.Exists(startsLocal))
+            return new CloudSyncResult { Success = false, Message = "No race starts file to upload." };
+
+        var relative = ToDriveRelative(librarySessionPath, libraryRoot, graphDriveRoot);
+        if (relative is null)
+            return new CloudSyncResult { Success = false, Message = "Session path is outside LibraryRoot." };
+
+        var startsSnap = Path.Combine(Path.GetTempPath(), "s2f-race-starts-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.Copy(startsLocal, startsSnap, overwrite: true);
+            var startsCloud = JoinDrivePath(relative, PathService.AppMetaFolderName + "/" + RaceStartsStore.FileName);
+            await UploadFileAsync(startsSnap, startsCloud, cancellationToken).ConfigureAwait(false);
+
+            var csvUploaded = false;
+            if (!string.IsNullOrWhiteSpace(gunTimesCsvPath) && File.Exists(gunTimesCsvPath))
+            {
+                var csvCloud = JoinDrivePath(
+                    relative, PathService.RunScoreFolderName + "/" + GunTimesCsv.FileName);
+                await UploadFileAsync(gunTimesCsvPath, csvCloud, cancellationToken).ConfigureAwait(false);
+                csvUploaded = true;
+            }
+
+            return new CloudSyncResult
+            {
+                Success = true,
+                FilesTransferred = csvUploaded ? 2 : 1,
+                RaceStartsUpdated = true,
+                GunTimesCsvUpdated = csvUploaded,
+                Message = csvUploaded
+                    ? "Gun times saved to OneDrive."
+                    : "Race starts saved to OneDrive. guntimes.csv was not on this laptop."
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new CloudSyncResult
+            {
+                Success = false,
+                Message = "Gun times are on this laptop, but OneDrive upload failed: " + ex.Message
+            };
+        }
+        finally
+        {
+            try { File.Delete(startsSnap); } catch { /* temp snapshot */ }
+        }
+    }
+
+    public async Task<CloudSyncResult> DownloadLiveGunTimesAsync(
+        string librarySessionPath,
+        string libraryRoot,
+        string graphDriveRoot,
+        string? activeRunScorePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_tokens.IsSignedIn)
+            return new CloudSyncResult { Success = true, Message = "Graph not signed in." };
+
+        var relative = ToDriveRelative(librarySessionPath, libraryRoot, graphDriveRoot);
+        if (relative is null)
+            return new CloudSyncResult { Success = false, Message = "Session path is outside LibraryRoot." };
+
+        var startsUpdated = false;
+        var csvUpdated = false;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(GraphSyncPolicy.HttpTimeout);
+        try
+        {
+            var startsCloud = JoinDrivePath(relative, PathService.AppMetaFolderName + "/" + RaceStartsStore.FileName);
+            var startsLocal = RaceStartsStore.GetPath(librarySessionPath);
+            startsUpdated = await TryDownloadOptionalFileAsync(startsCloud, startsLocal, budget.Token)
+                .ConfigureAwait(false);
+
+            var csvCloud = JoinDrivePath(relative, PathService.RunScoreFolderName + "/" + GunTimesCsv.FileName);
+            var csvLibrary = Path.Combine(librarySessionPath, PathService.RunScoreFolderName, GunTimesCsv.FileName);
+            csvUpdated = await TryDownloadOptionalFileAsync(csvCloud, csvLibrary, budget.Token)
+                .ConfigureAwait(false);
+            if (csvUpdated && !string.IsNullOrWhiteSpace(activeRunScorePath))
+            {
+                Directory.CreateDirectory(activeRunScorePath);
+                File.Copy(
+                    csvLibrary,
+                    Path.Combine(activeRunScorePath, GunTimesCsv.FileName),
+                    overwrite: true);
+            }
+
+            var count = (startsUpdated ? 1 : 0) + (csvUpdated ? 1 : 0);
+            return new CloudSyncResult
+            {
+                Success = true,
+                FilesTransferred = count,
+                RaceStartsUpdated = startsUpdated,
+                GunTimesCsvUpdated = csvUpdated,
+                Message = count > 0
+                    ? "Gun times refreshed from OneDrive."
+                    : "No gun times on OneDrive yet."
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // A timeout after race-starts.json landed must still count. Checkout uses that flag
+            // so it does not apply an older csv over the clocks that just arrived.
+            return new CloudSyncResult
+            {
+                Success = false,
+                RaceStartsUpdated = startsUpdated,
+                GunTimesCsvUpdated = csvUpdated,
+                FilesTransferred = (startsUpdated ? 1 : 0) + (csvUpdated ? 1 : 0),
+                Message = ex is OperationCanceledException
+                    ? "Gun time download timed out."
+                    : "Could not refresh gun times: " + ex.Message
+            };
+        }
+    }
+
     public async Task<CloudSyncResult> UploadSessionAsync(
         string librarySessionPath,
         string libraryRoot,

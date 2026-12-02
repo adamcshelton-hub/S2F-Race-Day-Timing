@@ -104,6 +104,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Last whole second painted on the header / live clocks.</summary>
     private DateTime _lastPaintedClockSecond = DateTime.MinValue;
     private readonly SemaphoreSlim _heartbeatUploadGate = new(1, 1);
+    private readonly SemaphoreSlim _gunPublishGate = new(1, 1);
+    private int _gunPublishGeneration;
     /// <summary>Canceled when Finish is about to release the lock, so an in-flight heartbeat cannot rewrite it.</summary>
     private CancellationTokenSource _heartbeatCts = new();
     private int _suppressLockPublish;
@@ -330,6 +332,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         return true;
     }
 
+    /// <summary>Admin PIN holders can add, rename, reschedule, or remove start clocks.</summary>
+    public bool CanEditRaceStartClocks => IsAdminUnlocked;
+
+    /// <summary>Timers can capture or type a gun time. Clock name and scheduled start stay locked.</summary>
+    public bool RaceStartClocksLocked => !IsAdminUnlocked;
+
+    private void NotifyRaceStartClockEdit()
+    {
+        OnPropertyChanged(nameof(CanEditRaceStartClocks));
+        OnPropertyChanged(nameof(RaceStartClocksLocked));
+    }
+
     private void GrantAdminUnlock()
     {
         _adminUnlockedUntil = DateTimeOffset.UtcNow.Add(AdminUnlockDuration);
@@ -349,6 +363,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             // In-memory unlock still works this run.
         }
+
+        NotifyRaceStartClockEdit();
     }
 
     private void LoadAdminUnlock()
@@ -368,6 +384,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             _adminUnlockedUntil = null;
         }
+
+        NotifyRaceStartClockEdit();
     }
 
     private static void TryDeleteAdminUnlockFile()
@@ -1049,9 +1067,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
             foreach (var entry in Active.RaceStarts)
                 RaceStarts.Add(CreateClockRow(entry));
 
+            try
+            {
+                GunTimesCsv.Write(
+                    Path.Combine(Active.ActivePath, PathService.RunScoreFolderName),
+                    Active.RaceStarts);
+            }
+            catch
+            {
+                Status = "guntimes.csv could not be written.";
+            }
+
             // Default seed: one blank clock + trailing + (same as first Add).
-            if (RaceStarts.Count == 0)
-                RaceStarts.Add(RaceStartRowViewModel.CreateDraft(CommitRaceStartClock, RemoveRaceStart));
+            // Clocks are added with the Admin PIN. Do not leave a blank card timers can fill in.
         }
         finally
         {
@@ -1076,6 +1104,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void AddRaceStartClock()
     {
         if (Active is null || Active.Role == CheckoutRole.Announcer)
+            return;
+        if (!EnsureAdminUnlocked(
+                "Start Clocks",
+                "Enter the Admin PIN to add or rename a start clock."))
             return;
 
         // One empty clock at a time (no start time and no gun yet).
@@ -1112,6 +1144,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 continue;
             }
 
+            // A rename still sitting in the box must not ride along on a gun save.
+            if (r.ScheduledIdentityChanged())
+            {
+                list.Add(r.Entry);
+                continue;
+            }
+
             if (r.TryBuildEntry(out var entry, out _))
                 list.Add(entry);
             else
@@ -1125,6 +1164,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
             return;
+        if (!CanEditRaceStartClocks && row.ScheduledIdentityChanged())
+        {
+            row.RevertScheduledIdentity();
+            Status = "An admin PIN is required to change the clock name or start time.";
+            return;
+        }
+
         if (!row.TryBuildEntry(out var updated, out var error))
         {
             if (!string.IsNullOrWhiteSpace(error))
@@ -1132,7 +1178,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
+        if (!PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated))))
+            Status = "Clock saved, but guntimes.csv could not be written.";
     }
 
     /// <summary>
@@ -1154,11 +1201,63 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
+        var csvOk = PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
         var gunText = RaceStartClock.FormatGunHhMmSs(gun);
         TryCopyGunTimeToClipboard(gunText);
         var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
-        Status = label + " gun " + gunText + " (copied)";
+        Status = csvOk
+            ? label + " gun " + gunText + " (copied)"
+            : label + " gun " + gunText + ", but guntimes.csv could not be written.";
+    }
+
+    /// <summary>
+    /// Save the hour / minute / second boxes. Empty second is 00.
+    /// A blank or partial entry leaves the stored gun alone.
+    /// </summary>
+    public bool CommitTypedGun(RaceStartRowViewModel? row, bool announceInvalid)
+    {
+        if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
+            return false;
+
+        if (!row.TryReadGunFields(out var gun))
+        {
+            if (announceInvalid
+                && (row.GunHourText.Length > 0 || row.GunMinuteText.Length > 0
+                    || row.GunSecondText.Length > 0 || row.GunFractionText.Length > 0))
+                Status = "Enter the hour and minute. Seconds and hundredths can stay 00.";
+            return false;
+        }
+
+        if (row.HasSameClockTime(gun))
+        {
+            if (announceInvalid)
+            {
+                var sameText = row.HasGunStart && row.Entry.GunStartTimeOfDay is { } stored
+                    ? RaceStartClock.FormatGunHhMmSs(stored)
+                    : RaceStartClock.FormatGunHhMmSs(gun);
+                var sameLabel = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
+                Status = sameLabel + " gun " + sameText + " saved.";
+            }
+
+            return true;
+        }
+
+        row.ApplyGunStart(gun);
+        if (!row.TryBuildEntry(out var updated, out var buildError))
+        {
+            if (!string.IsNullOrWhiteSpace(buildError))
+                Status = buildError;
+            return false;
+        }
+
+        var csvOk = PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
+        var gunText = RaceStartClock.FormatGunHhMmSs(gun);
+        TryCopyGunTimeToClipboard(gunText);
+        var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
+        Status = csvOk
+            ? label + " gun " + gunText + " saved."
+            : label + " gun " + gunText + ", but guntimes.csv could not be written.";
+        return csvOk;
     }
 
     /// <summary>Copy this card’s gun stamp (<c>HH:MM:SS.ff</c>) to the clipboard.</summary>
@@ -1173,7 +1272,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        Status = "Copied " + gunText;
+        Status = "Copied!";
+        FlashGunCopied(row);
+    }
+
+    private DispatcherTimer? _gunCopyNoticeTimer;
+    private RaceStartRowViewModel? _gunCopyNoticeRow;
+
+    private void FlashGunCopied(RaceStartRowViewModel row)
+    {
+        _gunCopyNoticeTimer?.Stop();
+        _gunCopyNoticeRow?.HideGunCopied();
+        row.ShowGunCopied();
+        _gunCopyNoticeRow = row;
+        _gunCopyNoticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
+        _gunCopyNoticeTimer.Tick += (_, _) =>
+        {
+            _gunCopyNoticeTimer.Stop();
+            row.HideGunCopied();
+            if (ReferenceEquals(_gunCopyNoticeRow, row))
+                _gunCopyNoticeRow = null;
+            if (Status == "Copied!")
+                Status = string.Empty;
+        };
+        _gunCopyNoticeTimer.Start();
     }
 
     private static bool TryCopyGunTimeToClipboard(string gunText)
@@ -1194,7 +1316,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
             return;
-        if (!row.HasGunStart)
+        if (!row.HasGunStart || row.Entry.GunStartTimeOfDay is not { } gun)
+            return;
+
+        var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "this clock" : row.CategoryText.Trim();
+        var gunText = RaceStartClock.FormatGunHhMmSs(gun);
+        if (!TimerDialog.Confirm(
+                OwnerWindow,
+                "Delete Gun Time",
+                "Delete the " + gunText + " gun time for " + label + "? The clock goes back to the scheduled start.",
+                yesLabel: "Delete",
+                noLabel: "Cancel",
+                yesIsDanger: true))
             return;
 
         row.ClearGunStart();
@@ -1205,14 +1338,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
-        PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
-        var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
-        Status = label + " gun cleared — using scheduled start.";
+        var csvOk = PersistRaceStarts(RaceStartsStore.Normalize(SnapshotPersistableEntries(row, updated)));
+        Status = csvOk
+            ? "Gun time deleted."
+            : "Gun time deleted, but guntimes.csv could not be written.";
     }
 
     public void RemoveRaceStart(RaceStartRowViewModel? row)
     {
         if (row is null || row.IsAddTile || Active is null)
+            return;
+        if (!EnsureAdminUnlocked(
+                "Start Clocks",
+                "Enter the Admin PIN to remove a start clock."))
             return;
 
         // Drop from the live list first. PersistRaceStarts re-attaches incomplete drafts still
@@ -1221,16 +1359,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
 
         // Explicit delete may leave zero clocks — do not immediately re-seed a blank card.
-        PersistRaceStarts(
-            RaceStartsStore.Normalize(SnapshotPersistableEntries()),
-            seedBlankIfEmpty: false);
-        Status = "Start clock removed.";
+        var csvOk = PersistRaceStarts(
+            RaceStartsStore.Normalize(SnapshotPersistableEntries()));
+        Status = csvOk
+            ? "Start clock removed."
+            : "Start clock removed, but guntimes.csv could not be written.";
     }
 
-    private void PersistRaceStarts(IReadOnlyList<RaceStartEntry> starts, bool seedBlankIfEmpty = true)
+    private bool PersistRaceStarts(IReadOnlyList<RaceStartEntry> starts)
     {
         if (Active is null)
-            return;
+            return true;
 
         // Keep in-progress blank clocks; do not go through Active setter (that reloads and
         // used to race LostFocus / Capture Gun Start mid-click).
@@ -1240,8 +1379,34 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _active = Active.WithRaceStarts(normalized);
         _activeStore.Save(_active);
         // Mirror into the pack locally; Finish uploads to OneDrive for next checkout / next year.
+        var librarySaved = true;
         try { RaceStartsStore.Save(_active.LibrarySessionPath, normalized); }
-        catch { /* Finish will retry write-back */ }
+        catch { librarySaved = false; /* Finish will retry write-back */ }
+
+        // RunScore [data] .Include reads this from the open race folder. Blank guns are left out.
+        var csvOk = true;
+        try
+        {
+            GunTimesCsv.Write(
+                Path.Combine(_active.ActivePath, PathService.RunScoreFolderName),
+                normalized);
+        }
+        catch
+        {
+            csvOk = false;
+        }
+
+        // Force takeover downloads these two files. Do not wait on the PUT, and do not
+        // publish after another laptop already owns the lock.
+        if (librarySaved && !_cloudWritesBlockedUntilResolved)
+            ScheduleLiveGunPublish();
+
+        var historyOpen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var open in RaceStarts)
+        {
+            if (open.ShowGunHistory)
+                historyOpen.Add(ClockHistoryKey(open.Entry));
+        }
 
         _raceStartBoardRebuildSuspended = true;
         try
@@ -1255,13 +1420,149 @@ public sealed class MainViewModel : INotifyPropertyChanged
                     RaceStarts.Add(draft);
             }
 
-            if (seedBlankIfEmpty && RaceStarts.Count == 0)
-                RaceStarts.Add(RaceStartRowViewModel.CreateDraft(CommitRaceStartClock, RemoveRaceStart));
+            if (historyOpen.Count > 0)
+            {
+                foreach (var row in RaceStarts)
+                {
+                    if (historyOpen.Contains(ClockHistoryKey(row.Entry)))
+                        row.ShowGunHistory = true;
+                }
+            }
+
         }
         finally
         {
             _raceStartBoardRebuildSuspended = false;
             RebuildRaceStartBoard();
+        }
+
+        return csvOk;
+    }
+
+    private static string ClockHistoryKey(RaceStartEntry entry) =>
+        (entry.Category ?? string.Empty).Trim()
+        + "\0"
+        + RaceStartClock.FormatStartHhMm(entry.StartTimeOfDay);
+
+    private void ScheduleLiveGunPublish()
+    {
+        if (_cloudWritesBlockedUntilResolved || Volatile.Read(ref _suppressLockPublish) > 0)
+            return;
+        if (Active is not { Role: CheckoutRole.Timing } || !_cloud.IsAvailable)
+            return;
+        Interlocked.Increment(ref _gunPublishGeneration);
+        _ = DrainLiveGunPublishAsync();
+    }
+
+    /// <summary>
+    /// One publisher at a time. A newer save bumps the generation and the loop uploads again.
+    /// Skips the PUT when this laptop no longer owns the checkout.
+    /// </summary>
+    private async Task DrainLiveGunPublishAsync()
+    {
+        if (!await _gunPublishGate.WaitAsync(0).ConfigureAwait(true))
+            return;
+
+        var publishedGeneration = Volatile.Read(ref _gunPublishGeneration);
+        try
+        {
+            while (true)
+            {
+                publishedGeneration = Volatile.Read(ref _gunPublishGeneration);
+                if (_cloudWritesBlockedUntilResolved || Volatile.Read(ref _suppressLockPublish) > 0)
+                    return;
+                if (Active is not { Role: CheckoutRole.Timing } active || !_cloud.IsAvailable)
+                    return;
+
+                if (!await _heartbeatUploadGate.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true))
+                {
+                    await Task.Delay(400).ConfigureAwait(true);
+                    continue;
+                }
+
+                LockCloudVerdict verdict;
+                try
+                {
+                    verdict = await CheckLockOwnershipAsync(caller: "gun-times").ConfigureAwait(true);
+                }
+                catch (Exception)
+                {
+                    verdict = LockCloudVerdict.Unconfirmed;
+                }
+                finally
+                {
+                    try { _heartbeatUploadGate.Release(); }
+                    catch (SemaphoreFullException) { }
+                }
+
+                if (publishedGeneration != Volatile.Read(ref _gunPublishGeneration))
+                    continue;
+
+                if (verdict == LockCloudVerdict.TakenOver)
+                {
+                    await HandleLockTakenOverAsync().ConfigureAwait(true);
+                    return;
+                }
+
+                if (verdict == LockCloudVerdict.ClosedElsewhere)
+                {
+                    NotifyRemoteFinishIfDetached();
+                    return;
+                }
+
+                if (verdict != LockCloudVerdict.Held)
+                {
+                    Status = "Gun saved on this laptop. OneDrive did not confirm this checkout, so a takeover may miss this time.";
+                    if (publishedGeneration == Volatile.Read(ref _gunPublishGeneration))
+                        return;
+                    continue;
+                }
+
+                var csvPath = Path.Combine(active.ActivePath, PathService.RunScoreFolderName, GunTimesCsv.FileName);
+                var snap = Path.Combine(Path.GetTempPath(), "s2f-guntimes-" + Guid.NewGuid().ToString("N") + ".csv");
+                CloudSyncResult upload;
+                try
+                {
+                    if (File.Exists(csvPath))
+                        File.Copy(csvPath, snap, overwrite: true);
+                    using var cts = new CancellationTokenSource(GraphSyncPolicy.HttpTimeout);
+                    upload = await _cloud.UploadLiveGunTimesAsync(
+                        active.LibrarySessionPath,
+                        _settings.LibraryRoot,
+                        _settings.GraphDriveRoot,
+                        snap,
+                        cts.Token).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    upload = new CloudSyncResult
+                    {
+                        Success = false,
+                        Message = "Gun times are on this laptop, but OneDrive upload failed: " + ex.Message
+                    };
+                }
+                finally
+                {
+                    try { if (File.Exists(snap)) File.Delete(snap); } catch { /* temp snapshot */ }
+                }
+
+                if (publishedGeneration != Volatile.Read(ref _gunPublishGeneration))
+                    continue;
+
+                if (!upload.Success)
+                    Status = upload.Message;
+                return;
+            }
+        }
+        finally
+        {
+            _gunPublishGate.Release();
+            if (Volatile.Read(ref _gunPublishGeneration) != publishedGeneration
+                && !_cloudWritesBlockedUntilResolved
+                && Volatile.Read(ref _suppressLockPublish) == 0
+                && Active is { Role: CheckoutRole.Timing }
+                && _cloud.IsAvailable)
+                _ = DrainLiveGunPublishAsync();
         }
     }
 
@@ -5233,9 +5534,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         var next = AdminRaceStarts.Select(r => r.Entry).ToList();
         TimeSpan? keepGun = null;
+        IReadOnlyList<GunTimeRevision>? keepHistory = null;
         if (_adminRaceStartEditOriginal is { } orig)
         {
             keepGun = orig.GunStartTimeOfDay;
+            keepHistory = orig.GunHistory;
             var idx = next.FindIndex(e =>
                 string.Equals(e.Category, orig.Category, StringComparison.Ordinal)
                 && e.StartTimeOfDay == orig.StartTimeOfDay);
@@ -5248,7 +5551,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             Category = category,
             StartTimeOfDay = tod,
-            GunStartTimeOfDay = keepGun
+            GunStartTimeOfDay = keepGun,
+            GunHistory = keepHistory
         });
         ApplyAdminRaceStartsLocal(next);
         NewAdminRaceStartCategory = string.Empty;

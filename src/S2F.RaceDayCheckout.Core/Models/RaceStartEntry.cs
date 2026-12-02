@@ -17,4 +17,10 @@ public sealed class RaceStartEntry
     /// Live countdown/count-up uses this when set; otherwise <see cref="StartTimeOfDay"/>.
     /// </summary>
     public TimeSpan? GunStartTimeOfDay { get; init; }
+
+    /// <summary>
+    /// Earlier guns on this clock, newest first. Null when the clock has never had a gun.
+    /// RunScore reads <see cref="GunStartTimeOfDay"/> only.
+    /// </summary>
+    public IReadOnlyList<GunTimeRevision>? GunHistory { get; init; }
 }

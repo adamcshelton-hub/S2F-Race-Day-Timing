@@ -58,45 +58,218 @@
                             <Border Background="#FAFBFD" BorderBrush="{StaticResource LineBrush}"
                                     BorderThickness="1" CornerRadius="12" Padding="6,4"
                                     VerticalAlignment="Stretch" ClipToBounds="True">
+                              <DockPanel LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal"
+                                            HorizontalAlignment="Center" Margin="0,0,16,2">
+                                  <Button Click="RaceStartShowClock_Click" Cursor="Hand" Focusable="False"
+                                          ToolTip="Clock">
+                                    <Button.Template>
+                                      <ControlTemplate TargetType="Button">
+                                        <TextBlock x:Name="Label" Text="Clock" FontSize="12" Margin="0,0,12,0"/>
+                                        <ControlTemplate.Triggers>
+                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="False">
+                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline"/>
+                                          </DataTrigger>
+                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="True">
+                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                          </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                      </ControlTemplate>
+                                    </Button.Template>
+                                  </Button>
+                                  <Button Click="RaceStartShowHistory_Click" Cursor="Hand" Focusable="False"
+                                          ToolTip="Gun time history for this clock">
+                                    <Button.Template>
+                                      <ControlTemplate TargetType="Button">
+                                        <TextBlock x:Name="Label" Text="History" FontSize="12"/>
+                                        <ControlTemplate.Triggers>
+                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="True">
+                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
+                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline"/>
+                                          </DataTrigger>
+                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="False">
+                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                          </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                      </ControlTemplate>
+                                    </Button.Template>
+                                  </Button>
+                                </StackPanel>
+                                <Grid>
                               <Viewbox Stretch="Uniform"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="{Binding ShowClockFace, Converter={StaticResource BoolVis}}">
                                 <DockPanel Width="200" LastChildFill="True" Margin="0,4,0,0">
                                     <Button DockPanel.Dock="Bottom" Content="Capture Gun Start"
                                             Style="{StaticResource PrimaryButton}"
                                             FontSize="12" Padding="8,4" MinHeight="28"
                                             HorizontalAlignment="Stretch" Margin="0,4,0,0"
-                                            ToolTip="Sets the actual race start from the laptop clock right now (HH:MM:SS.ff). Category label and typed Start Time are optional. Live clock counts from this gun time."
+                                            ToolTip="Sets the actual race start from the laptop clock right now. Or type the gun time in the boxes above, the same way as Start Time."
                                             Click="CaptureGunStart_Click"/>
-                                    <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0" MinHeight="26"
-                                               LastChildFill="True">
+                                    <Button DockPanel.Dock="Bottom" Content="Save"
+                                            Style="{StaticResource SaveButton}"
+                                            FontSize="12" Padding="8,4" MinHeight="28"
+                                            HorizontalAlignment="Stretch" Margin="0,4,0,0"
+                                            Visibility="{Binding GunTimeNeedsSave, Converter={StaticResource BoolVis}}"
+                                            ToolTip="Saves the typed gun time."
+                                            Tag="SaveGun"
+                                            Click="SaveGunStart_Click"/>
+                                    <DockPanel DockPanel.Dock="Bottom" Margin="0,4,0,0" LastChildFill="True">
                                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
-                                                  VerticalAlignment="Center" Margin="6,0,0,0"
+                                                  VerticalAlignment="Bottom" Margin="4,0,0,2"
                                                   Visibility="{Binding HasGunStart, Converter={StaticResource BoolVis}}">
                                         <Button Content="&#xE8C8;" Style="{StaticResource IconToolButton}"
-                                                Width="24" Height="24" MinWidth="24" MinHeight="24"
-                                                FontSize="11" Margin="0,0,4,0"
+                                                Width="22" Height="22" MinWidth="22" MinHeight="22"
+                                                FontSize="11" Margin="0,0,2,0"
                                                 ToolTip="Copy Gun Time"
                                                 Click="CopyGunStart_Click"/>
                                         <Button Content="&#xE74D;" ToolTip="Clear Gun Start"
                                                 Click="ClearGunStart_Click">
                                           <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource IconToolButton}">
-                                              <Setter Property="Width" Value="24"/>
-                                              <Setter Property="Height" Value="24"/>
-                                              <Setter Property="MinWidth" Value="24"/>
-                                              <Setter Property="MinHeight" Value="24"/>
+                                              <Setter Property="Width" Value="22"/>
+                                              <Setter Property="Height" Value="22"/>
+                                              <Setter Property="MinWidth" Value="22"/>
+                                              <Setter Property="MinHeight" Value="22"/>
                                               <Setter Property="FontSize" Value="11"/>
                                               <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
                                             </Style>
                                           </Button.Style>
                                         </Button>
                                       </StackPanel>
-                                      <TextBlock Text="{Binding GunStartDisplay}"
-                                                 FontSize="13" FontWeight="SemiBold"
-                                                 FontFamily="Consolas, Cascadia Mono, Courier New"
-                                                 Foreground="{StaticResource SaveBrush}"
-                                                 VerticalAlignment="Center"
-                                                 TextWrapping="NoWrap"/>
+                                      <StackPanel>
+                                        <Grid Margin="0,0,0,2">
+                                          <TextBlock Text="Gun Time" FontSize="10" FontWeight="SemiBold"
+                                                     Foreground="{StaticResource MutedBrush}"
+                                                     HorizontalAlignment="Center"
+                                                     Visibility="{Binding ShowGunCopyNotice, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                                          <TextBlock Text="Copied!" FontSize="11" FontWeight="Bold"
+                                                     Foreground="{StaticResource SaveBrush}"
+                                                     HorizontalAlignment="Center"
+                                                     Visibility="{Binding ShowGunCopyNotice, Converter={StaticResource BoolVis}}"/>
+                                        </Grid>
+                                        <Border Background="White" BorderThickness="1" Padding="2,1"
+                                                HorizontalAlignment="Stretch"
+                                                PreviewMouseLeftButtonDown="RaceStartGunArea_PreviewMouseLeftButtonDown">
+                                          <Border.Style>
+                                            <Style TargetType="Border">
+                                              <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+                                              <Style.Triggers>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                  <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                                </Trigger>
+                                              </Style.Triggers>
+                                            </Style>
+                                          </Border.Style>
+                                          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Grid Width="24">
+                                              <TextBox Text="{Binding GunHourText, UpdateSourceTrigger=PropertyChanged}"
+                                                       MaxLength="2"
+                                                       FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       TextAlignment="Center" Padding="0,1"
+                                                       BorderThickness="0" Background="Transparent"
+                                                       CaretBrush="{StaticResource AccentBrush}"
+                                                       ToolTip="Gun hour (00–23). Two digits move to minutes."
+                                                       Tag="GunHour"
+                                                       GotFocus="RaceStartGunPart_GotFocus"
+                                                       PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
+                                                       PreviewKeyDown="RaceStartGunPart_PreviewKeyDown"
+                                                       TextChanged="RaceStartGunPart_TextChanged"
+                                                       LostFocus="RaceStartGunField_LostFocus"/>
+                                              <TextBlock Text="00" FontSize="14" FontWeight="SemiBold"
+                                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                         Foreground="{StaticResource PlaceholderBrush}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsHitTestVisible="False"
+                                                         Visibility="{Binding ShowGunHourPlaceholder, Converter={StaticResource BoolVis}}"/>
+                                            </Grid>
+                                            <TextBlock Text=":" FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       VerticalAlignment="Center" Margin="1,0"
+                                                       IsHitTestVisible="False"/>
+                                            <Grid Width="24">
+                                              <TextBox Text="{Binding GunMinuteText, UpdateSourceTrigger=PropertyChanged}"
+                                                       MaxLength="2"
+                                                       FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       TextAlignment="Center" Padding="0,1"
+                                                       BorderThickness="0" Background="Transparent"
+                                                       CaretBrush="{StaticResource AccentBrush}"
+                                                       ToolTip="Gun minute (00–59). Two digits move to seconds."
+                                                       Tag="GunMinute"
+                                                       GotFocus="RaceStartGunPart_GotFocus"
+                                                       PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
+                                                       PreviewKeyDown="RaceStartGunPart_PreviewKeyDown"
+                                                       TextChanged="RaceStartGunPart_TextChanged"
+                                                       LostFocus="RaceStartGunField_LostFocus"/>
+                                              <TextBlock Text="00" FontSize="14" FontWeight="SemiBold"
+                                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                         Foreground="{StaticResource PlaceholderBrush}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsHitTestVisible="False"
+                                                         Visibility="{Binding ShowGunMinutePlaceholder, Converter={StaticResource BoolVis}}"/>
+                                            </Grid>
+                                            <TextBlock Text=":" FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       VerticalAlignment="Center" Margin="1,0"
+                                                       IsHitTestVisible="False"/>
+                                            <Grid Width="24">
+                                              <TextBox Text="{Binding GunSecondText, UpdateSourceTrigger=PropertyChanged}"
+                                                       MaxLength="2"
+                                                       FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       TextAlignment="Center" Padding="0,1"
+                                                       BorderThickness="0" Background="Transparent"
+                                                       CaretBrush="{StaticResource AccentBrush}"
+                                                       ToolTip="Gun second (00–59). Two digits move to tenths."
+                                                       Tag="GunSecond"
+                                                       GotFocus="RaceStartGunPart_GotFocus"
+                                                       PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
+                                                       PreviewKeyDown="RaceStartGunPart_PreviewKeyDown"
+                                                       TextChanged="RaceStartGunPart_TextChanged"
+                                                       LostFocus="RaceStartGunField_LostFocus"/>
+                                              <TextBlock Text="00" FontSize="14" FontWeight="SemiBold"
+                                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                         Foreground="{StaticResource PlaceholderBrush}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsHitTestVisible="False"
+                                                         Visibility="{Binding ShowGunSecondPlaceholder, Converter={StaticResource BoolVis}}"/>
+                                            </Grid>
+                                            <TextBlock Text="." FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       VerticalAlignment="Center" Margin="1,0"
+                                                       IsHitTestVisible="False"/>
+                                            <Grid Width="24">
+                                              <TextBox Text="{Binding GunFractionText, UpdateSourceTrigger=PropertyChanged}"
+                                                       MaxLength="2"
+                                                       FontSize="14" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       TextAlignment="Center" Padding="0,1"
+                                                       BorderThickness="0" Background="Transparent"
+                                                       CaretBrush="{StaticResource AccentBrush}"
+                                                       ToolTip="Tenths, then hundredths (00–99). 12 is 0.12 seconds."
+                                                       Tag="GunFraction"
+                                                       GotFocus="RaceStartGunPart_GotFocus"
+                                                       PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
+                                                       PreviewKeyDown="RaceStartGunPart_PreviewKeyDown"
+                                                       LostFocus="RaceStartGunField_LostFocus"/>
+                                              <TextBlock Text="00" FontSize="14" FontWeight="SemiBold"
+                                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                         Foreground="{StaticResource PlaceholderBrush}"
+                                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                         IsHitTestVisible="False"
+                                                         Visibility="{Binding ShowGunFractionPlaceholder, Converter={StaticResource BoolVis}}"/>
+                                            </Grid>
+                                          </StackPanel>
+                                        </Border>
+                                      </StackPanel>
                                     </DockPanel>
                                     <StackPanel>
                                       <TextBlock Text="Category" FontSize="10" FontWeight="SemiBold"
@@ -108,7 +281,8 @@
                                                  TextAlignment="Center" Padding="4,2"
                                                  Background="White" BorderBrush="{StaticResource LineBrush}"
                                                  BorderThickness="1" CaretBrush="{StaticResource AccentBrush}"
-                                                 ToolTip="Category name (e.g. 5K)"
+                                                 IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                 ToolTip="Category name, set by an admin. Must match the RunScore category."
                                                  Tag="Category"
                                                  LostFocus="RaceStartClockField_LostFocus"
                                                  KeyDown="RaceStartClockField_KeyDown"/>
@@ -129,7 +303,7 @@
                                         </TextBlock>
                                       </Grid>
                                       <TextBlock Text="{Binding LiveDisplay}"
-                                                 FontSize="24" FontWeight="Bold" Margin="0,2,0,2"
+                                                 FontSize="34" FontWeight="Bold" Margin="0,2,0,2"
                                                  FontFamily="Consolas, Cascadia Mono, Courier New"
                                                  HorizontalAlignment="Center"
                                                  IsHitTestVisible="False">
@@ -169,7 +343,8 @@
                                                      TextAlignment="Center" Padding="2,2"
                                                      BorderThickness="0" Background="Transparent"
                                                      CaretBrush="{StaticResource AccentBrush}"
-                                                     ToolTip="Hours (00–23)"
+                                                     IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     ToolTip="Scheduled start hour (00–23). An admin sets this."
                                                      Tag="StartHour"
                                                      GotFocus="RaceStartHour_GotFocus"
                                                      PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
@@ -212,7 +387,8 @@
                                                      TextAlignment="Center" Padding="2,2"
                                                      BorderThickness="0" Background="Transparent"
                                                      CaretBrush="{StaticResource AccentBrush}"
-                                                     ToolTip="Minutes (00–59)"
+                                                     IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     ToolTip="Scheduled start minute (00–59). An admin sets this."
                                                      Tag="StartMinute"
                                                      GotFocus="RaceStartMinute_GotFocus"
                                                      PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
@@ -231,6 +407,43 @@
                                     </StackPanel>
                                   </DockPanel>
                                 </Viewbox>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              Visibility="{Binding ShowGunHistory, Converter={StaticResource BoolVis}}">
+                                  <StackPanel Margin="2,4,2,0">
+                                    <TextBlock Text="No gun times yet."
+                                               FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                               TextAlignment="Center" TextWrapping="Wrap"
+                                               Visibility="{Binding HasGunHistory, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                                    <ItemsControl ItemsSource="{Binding GunHistoryLines}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                          <StackPanel Margin="0,3" HorizontalAlignment="Center">
+                                            <TextBlock Text="{Binding TimeText}" FontSize="13" FontWeight="SemiBold"
+                                                       FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                       HorizontalAlignment="Center">
+                                              <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                  <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                                  <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Cleared}" Value="True">
+                                                      <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                    </DataTrigger>
+                                                  </Style.Triggers>
+                                                </Style>
+                                              </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding WhenText}" FontSize="11"
+                                                       Foreground="{StaticResource MutedBrush}"
+                                                       HorizontalAlignment="Center"/>
+                                          </StackPanel>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </ScrollViewer>
+                                </Grid>
+                              </DockPanel>
                               </Border>
                               <Button HorizontalAlignment="Right" VerticalAlignment="Top"
                                       Panel.ZIndex="2"
@@ -240,6 +453,7 @@
                                       BorderThickness="0" Cursor="Hand"
                                       KeyboardNavigation.IsTabStop="False"
                                       ToolTip="Delete Start Clock"
+                                      Visibility="{Binding DataContext.CanEditRaceStartClocks, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolVis}}"
                                       Tag="{Binding}"
                                       Click="RemoveRaceStart_Click">
                                 <Button.Template>

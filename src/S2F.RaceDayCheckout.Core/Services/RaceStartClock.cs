@@ -14,10 +14,11 @@ public static class RaceStartClock
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Gun / actual start: <c>HH:MM:SS</c> or <c>HH:MM:SS.ff</c> (centiseconds).
+    /// Gun / actual start: <c>HH:MM</c>, <c>HH:MM:SS</c>, or <c>HH:MM:SS.ff</c>.
+    /// Seconds and centiseconds default to 0 so a clock can be typed without Capture.
     /// </summary>
     private static readonly Regex GunHhMmSs = new(
-        @"^\s*(\d{1,2}):(\d{2}):(\d{2})([.:](\d{1,2}))?\s*$",
+        @"^\s*(\d{1,2}):(\d{2})(?::(\d{2})(?:[.:](\d{1,2}))?)?\s*$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -74,7 +75,8 @@ public static class RaceStartClock
     }
 
     /// <summary>
-    /// Parse gun / actual start: <c>8:00:17</c>, <c>08:00:17.12</c> (centiseconds).
+    /// Parse gun / actual start: <c>8:00</c>, <c>8:00:17</c>, <c>08:00:17.12</c> (centiseconds).
+    /// Missing seconds are 0 — a clock does not need Capture Gun Start first.
     /// </summary>
     public static bool TryParseGun(string? input, out TimeSpan timeOfDay)
     {
@@ -87,14 +89,18 @@ public static class RaceStartClock
             return false;
 
         if (!int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var hour)
-            || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var minute)
-            || !int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var second))
+            || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var minute))
+            return false;
+
+        var second = 0;
+        if (m.Groups[3].Success
+            && !int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out second))
             return false;
 
         var centiseconds = 0;
-        if (m.Groups[5].Success)
+        if (m.Groups[4].Success)
         {
-            var frac = m.Groups[5].Value;
+            var frac = m.Groups[4].Value;
             if (frac.Length == 1)
                 frac += "0";
             if (!int.TryParse(frac[..2], NumberStyles.None, CultureInfo.InvariantCulture, out centiseconds))

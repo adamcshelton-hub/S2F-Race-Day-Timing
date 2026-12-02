@@ -8,6 +8,12 @@ public sealed class CloudSyncResult
     public string Message { get; init; } = string.Empty;
     public int FilesTransferred { get; init; }
 
+    /// <summary>DownloadLiveGunTimes replaced <c>._checkin/race-starts.json</c>.</summary>
+    public bool RaceStartsUpdated { get; init; }
+
+    /// <summary>DownloadLiveGunTimes replaced <c>RUNSCORE/guntimes.csv</c>.</summary>
+    public bool GunTimesCsvUpdated { get; init; }
+
     /// <summary>
     /// Session-relative paths that failed during Finish upload (partial failure).
     /// Empty on full success or when the whole planned set should be retried (timeout / hard fail).
@@ -117,6 +123,42 @@ public interface ICloudLibrarySync
         string libraryRoot,
         string graphDriveRoot,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Upload <c>._checkin/race-starts.json</c> and then <c>RUNSCORE/guntimes.csv</c>.
+    /// Two small PUTs. Json goes first so a takeover that lands between them can rebuild the csv.
+    /// Session download does not pull <c>._checkin</c> except Manual Backup, and mid-race backup
+    /// does not upload RUNSCORE, so force takeover would otherwise miss live guns.
+    /// Default is a no-op so test doubles keep compiling.
+    /// </summary>
+    Task<CloudSyncResult> UploadLiveGunTimesAsync(
+        string librarySessionPath,
+        string libraryRoot,
+        string graphDriveRoot,
+        string gunTimesCsvPath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new CloudSyncResult
+        {
+            Success = true,
+            Message = "Gun times stay on this laptop."
+        });
+
+    /// <summary>
+    /// GET those two files only. Does not list the session.
+    /// 404 is success with zero files. When <paramref name="activeRunScorePath"/> is set and the
+    /// csv arrives, it is also copied into Active RUNSCORE.
+    /// </summary>
+    Task<CloudSyncResult> DownloadLiveGunTimesAsync(
+        string librarySessionPath,
+        string libraryRoot,
+        string graphDriveRoot,
+        string? activeRunScorePath,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new CloudSyncResult
+        {
+            Success = true,
+            Message = "Gun times not refreshed."
+        });
 
     /// <summary>
     /// Upload scoped race files from the local library session to OneDrive.

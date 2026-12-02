@@ -36,6 +36,8 @@ public class RaceStartClockTests
     }
 
     [Theory]
+    [InlineData("8:00", 8, 0, 0, 0)]
+    [InlineData("08:00", 8, 0, 0, 0)]
     [InlineData("8:00:17", 8, 0, 17, 0)]
     [InlineData("08:00:17.12", 8, 0, 17, 120)]
     [InlineData("08:00:17.1", 8, 0, 17, 100)]
