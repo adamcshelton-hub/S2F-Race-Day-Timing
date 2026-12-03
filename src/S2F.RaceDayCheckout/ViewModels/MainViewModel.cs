@@ -2166,6 +2166,48 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// After check-in, show the office the timer was already in.
+    /// Choose Your Office is only the landing on app open.
+    /// Uses the local event list. Does not re-index that office on Graph.
+    /// </summary>
+    private void ReturnToOfficeEventList(string? office)
+    {
+        ClearRaceDayListFilter();
+        LoadOffices(refreshSessions: false);
+
+        var match = Offices.FirstOrDefault(name =>
+            !string.IsNullOrWhiteSpace(office)
+            && string.Equals(name, office, StringComparison.OrdinalIgnoreCase));
+        if (match is null && Offices.Count == 1)
+            match = Offices[0];
+
+        if (match is null)
+        {
+            _raceDayOfficeChosen = false;
+            SelectedOffice = null;
+            Step = WizardStep.Office;
+            return;
+        }
+
+        var stayingInPastRaces = string.Equals(
+            match, EventBuilderService.PastRacesFolderName, StringComparison.OrdinalIgnoreCase);
+        if (!stayingInPastRaces)
+            _pastRacesRelative = string.Empty;
+
+        SelectedOffice = match;
+        _raceDayOfficeChosen = true;
+        OnPropertyChanged(nameof(IsPastRacesBrowse));
+        OnPropertyChanged(nameof(PastRacesBreadcrumb));
+
+        if (stayingInPastRaces)
+            LoadPastRacesBrowser();
+        else
+            LoadSessions(match);
+
+        Step = WizardStep.Session;
+    }
+
+    /// <summary>
     /// Office pick: live offices Graph-index session leaves once; Past Races lists
     /// <b>one folder level</b> only (cellular).
     /// Switches to the event list immediately so a second double-click cannot land on an event
@@ -2823,11 +2865,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
+            var returnOffice = !string.IsNullOrWhiteSpace(SelectedOffice)
+                ? SelectedOffice
+                : Active?.Office;
             Active = null;
             SelectedSession = null;
             SelectedEventFile = null;
             ClearActiveSaveAsGuidePin();
-            LoadOffices();
 
             var adminReturn = _finishAdminReturn;
             _finishAdminReturn = FinishAdminReturn.None;
@@ -2860,16 +2904,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
             {
                 EnterAdminSetup("Finish complete — ready for the next setup.");
             }
-            else if (Offices.Count == 1)
-            {
-                // One office — open its list (cheap when already cached). Multi-office: stay on picker
-                // so Finish does not re-index events over cellular.
-                await SelectOfficeAsync(Offices[0]);
-                Status = string.Empty;
-            }
             else
             {
-                Step = WizardStep.Office;
+                // Same office's event list. Choose Your Office is for app open.
+                // Local list only — Finish must not re-index the office over cellular.
+                ReturnToOfficeEventList(returnOffice);
                 Status = string.Empty;
             }
         }
@@ -3652,9 +3691,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
             ClearBusy();
         }
 
+        var returnOffice = !string.IsNullOrWhiteSpace(SelectedOffice)
+            ? SelectedOffice
+            : Active?.Office;
         _activeStore.Save(null);
         Active = null;
-        Step = WizardStep.Office;
+        SelectedSession = null;
+        SelectedEventFile = null;
+        ReturnToOfficeEventList(returnOffice);
         Status = uploadTimedOut
             ? "Manual Backup saved on this laptop — OneDrive upload timed out; Timing can retry pull later."
             : "Manual Backup closed — taps saved for Timing Play (Past).";
@@ -4698,15 +4742,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
+            var returnOffice = !string.IsNullOrWhiteSpace(SelectedOffice)
+                ? SelectedOffice
+                : Active?.Office;
             Active = null;
             SelectedSession = null;
             SelectedEventFile = null;
             ClearActiveSaveAsGuidePin();
-            LoadOffices();
-            if (Offices.Count == 1)
-                await SelectOfficeAsync(Offices[0]).ConfigureAwait(true);
-            else
-                Step = WizardStep.Office;
+            ReturnToOfficeEventList(returnOffice);
             Status = string.Empty;
             await ShowBusyResultAsync("Done", result.Message).ConfigureAwait(true);
         }
@@ -7161,6 +7204,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_activeStore.Load() is null && Active is null)
                 return false;
 
+            var returnOffice = !string.IsNullOrWhiteSpace(SelectedOffice)
+                ? SelectedOffice
+                : Active?.Office;
             _activeStore.Save(null);
             Active = null;
             SelectedSession = null;
@@ -7173,8 +7219,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             try { new RunScorePreferencesService().RestoreNativePrefs(); }
             catch { /* non-fatal */ }
 
-            LoadOffices(refreshSessions: false);
-            Step = WizardStep.Office;
+            ReturnToOfficeEventList(returnOffice);
             Status = "This race was finished on another laptop. This laptop is no longer checked out.";
             return true;
         }

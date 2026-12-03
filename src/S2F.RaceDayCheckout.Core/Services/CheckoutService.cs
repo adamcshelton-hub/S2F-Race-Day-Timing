@@ -448,6 +448,9 @@ public sealed class CheckoutService
 
         // Point RunScore alternate-save folders at this checkout's Backup before the timer opens RS.
         // Re-applied on Open RunScore only when RS is not already running (prefs load at process start).
+        // Browse @swap keeps Time Fields on the bib. RunScore stores that per race, off by
+        // default. Patch after any autosave overlay so a stale copy cannot clear it.
+        RunScoreWindowConfig.EnsureKeepTimeFieldsOnSwap(activeRunScore);
         var prefResult = _runScorePrefs.ApplySop(backupPath, request.Settings.RaceDayRoot);
 
         // Heal any mangled siblings left by a prior missing-trailing-slash registry path.

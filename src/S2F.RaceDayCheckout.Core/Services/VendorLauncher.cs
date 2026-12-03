@@ -33,6 +33,9 @@ public sealed class VendorLauncher
         if (!Directory.Exists(runScoreDir))
             return new LaunchResult { Success = false, Message = $"Active RUNSCORE missing: {runScoreDir}" };
 
+        // Checkout already sets this. Open RunScore sets it again before RSServer reads the race.
+        RunScoreWindowConfig.EnsureKeepTimeFieldsOnSwap(runScoreDir);
+
         // Both names on disk (a previous Finish left the old OneDrive name) make Listings
         // fail the rename. Drop the identical invalid name. A lone .B.lst stays.
         var superseded = DropIdenticalInvalidListingCloudPaths(active, runScoreDir);
