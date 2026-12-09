@@ -16,6 +16,8 @@ public class RunScoreVendorSecretsTests
               "raceRosterPassword": "rrPass",
               "runSignUpLogin": "rsu@x.com",
               "runSignUpPassword": "rsuPass",
+              "runSignUpApiCallerToken": "rsu_api_reg_token",
+              "runSignUpApiCallerPassword": "caller-secret",
               "licenseName": "Start 2 Finish",
               "licenseKey": "ABCD-1234-EFGH"
             }
@@ -29,10 +31,67 @@ public class RunScoreVendorSecretsTests
         Assert.Equal("rrPass", secrets.RaceRosterPassword);
         Assert.Equal("rsu@x.com", secrets.RunSignUpLogin);
         Assert.Equal("rsuPass", secrets.RunSignUpPassword);
+        Assert.Equal("rsu_api_reg_token", secrets.RunSignUpApiCallerToken);
+        Assert.Equal("caller-secret", secrets.RunSignUpApiCallerPassword);
         Assert.Equal("Start 2 Finish", secrets.LicenseName);
         Assert.Equal("ABCD-1234-EFGH", secrets.LicenseKey);
         Assert.True(secrets.HasAnyCompletePair);
         Assert.True(secrets.HasLicense);
+        Assert.True(secrets.HasRunSignUpApiCaller);
+
+        var again = RunScoreVendorSecrets.TryParse(secrets.ToJson(), out var roundTrip, out var roundTripError);
+        Assert.True(again);
+        Assert.Null(roundTripError);
+        Assert.Equal("rsu_api_reg_token", roundTrip.RunSignUpApiCallerToken);
+        Assert.Equal("caller-secret", roundTrip.RunSignUpApiCallerPassword);
+    }
+
+    [Fact]
+    public void HasRunSignUpApiCaller_RequiresBothFields()
+    {
+        Assert.False(new RunScoreVendorSecrets { RunSignUpApiCallerToken = "only-token" }.HasRunSignUpApiCaller);
+        Assert.False(new RunScoreVendorSecrets { RunSignUpApiCallerPassword = "only-secret" }.HasRunSignUpApiCaller);
+        Assert.True(new RunScoreVendorSecrets
+        {
+            RunSignUpApiCallerToken = "rsu_api_reg_token",
+            RunSignUpApiCallerPassword = "caller-secret"
+        }.HasRunSignUpApiCaller);
+    }
+
+    [Fact]
+    public void EnsureVendorCredentials_DoesNotPinApiCallerFields()
+    {
+        var vendorPath = Path.Combine(Path.GetTempPath(), "s2f-vendor-" + Guid.NewGuid().ToString("N") + ".json");
+        var sopPath = Path.Combine(Path.GetTempPath(), "s2f-sop-" + Guid.NewGuid().ToString("N") + ".json");
+        var nativePath = Path.Combine(Path.GetTempPath(), "s2f-native-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var vendorStore = new RunScoreVendorSecretsStore(vendorPath);
+            vendorStore.Save(new RunScoreVendorSecrets
+            {
+                RunSignUpLogin = "rsu@x.com",
+                RunSignUpPassword = "RsuSecret",
+                RunSignUpApiCallerToken = "rsu_api_reg_token",
+                RunSignUpApiCallerPassword = "caller-secret"
+            });
+            var sopStore = new RunScoreSopStore(sopPath);
+            sopStore.Save(RunScoreSopProfile.CreateDefaults());
+            var store = new MemoryRunScorePreferenceStore();
+            var svc = new RunScorePreferencesService(store, sopStore, new NativeRunScorePrefsStore(nativePath), vendorStore);
+
+            var pin = svc.EnsureVendorCredentials(overrides: new VendorCredentialOverrides());
+            Assert.True(pin.Success);
+            Assert.Equal("rsu@x.com", store.TryGetString(RunScorePreferencesService.RunSignUpLogin));
+            Assert.Equal("RsuSecret", store.TryGetString(RunScorePreferencesService.RunSignUpPassword));
+            Assert.DoesNotContain(pin.UpdatedNames, name => name.Contains("Caller", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(pin.UpdatedNames, name => name.Contains("rsu_api_reg", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            try { File.Delete(vendorPath); } catch { }
+            try { File.Delete(sopPath); } catch { }
+            try { File.Delete(nativePath); } catch { }
+        }
     }
 
     [Fact]

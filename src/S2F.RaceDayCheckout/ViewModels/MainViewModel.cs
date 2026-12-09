@@ -1877,6 +1877,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string RunScoreLicenseKey =>
         new RunScoreVendorSecretsStore().Load()?.LicenseKey?.Trim() ?? string.Empty;
 
+    /// <summary>
+    /// Read-only RunSignUp API Caller token. Staff copy this into RunScore; it is not written to the registry.
+    /// </summary>
+    public string RunSignUpApiCallerToken =>
+        new RunScoreVendorSecretsStore().Load()?.RunSignUpApiCallerToken?.Trim() ?? string.Empty;
+
+    /// <summary>
+    /// Read-only RunSignUp API Caller password. Staff copy this into RunScore; it is not written to the registry.
+    /// </summary>
+    public string RunSignUpApiCallerPassword =>
+        new RunScoreVendorSecretsStore().Load()?.RunSignUpApiCallerPassword?.Trim() ?? string.Empty;
+
     public bool IsGraphSignedIn => _graphAuth.IsSignedIn;
 
     public string GraphAccountStatus =>
@@ -4046,6 +4058,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(RunScoreLicenseName));
         OnPropertyChanged(nameof(RunScoreLicenseKey));
+        OnPropertyChanged(nameof(RunSignUpApiCallerToken));
+        OnPropertyChanged(nameof(RunSignUpApiCallerPassword));
     }
 
     /// <summary>
@@ -6103,6 +6117,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void CopyRunScoreLicenseKey() =>
         CopyRunScoreLicenseField(RunScoreLicenseKey, "License key", "License Key");
 
+    public void CopyRunSignUpApiCallerToken() =>
+        CopyRunSignUpApiCallerField(RunSignUpApiCallerToken, "API Caller token", "API Caller Token");
+
+    public void CopyRunSignUpApiCallerPassword() =>
+        CopyRunSignUpApiCallerField(RunSignUpApiCallerPassword, "API Caller password", "API Caller Password");
+
     private void CopyRunScoreLicenseField(string value, string emptyLabel, string copiedLabel)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -6123,6 +6143,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             Alert("RunScore License", "Could not copy to the clipboard:\n" + ex.Message);
+        }
+    }
+
+    private void CopyRunSignUpApiCallerField(string value, string emptyLabel, string copiedLabel)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            Alert(
+                "RunSignUp API Caller",
+                $"No {emptyLabel} on this laptop yet.\n\n"
+                + "Add runSignUpApiCallerToken and runSignUpApiCallerPassword to OneDrive "
+                + "._s2f/runscore-vendor-secrets.json, then Sign In (or Refresh Offices) so this app can pull them.");
+            return;
+        }
+
+        try
+        {
+            System.Windows.Clipboard.SetText(value.Trim());
+            Status = $"Copied {copiedLabel} — paste into RunScore's RunSignUp API Caller fields.";
+        }
+        catch (Exception ex)
+        {
+            Alert("RunSignUp API Caller", "Could not copy to the clipboard:\n" + ex.Message);
         }
     }
 

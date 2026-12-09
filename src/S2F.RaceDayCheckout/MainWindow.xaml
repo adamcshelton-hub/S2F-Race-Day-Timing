@@ -1784,6 +1784,30 @@
                          FontFamily="Consolas"/>
               </DockPanel>
 
+              <TextBlock Text="RunSignUp API Caller" Margin="0,4,0,4" FontWeight="SemiBold"/>
+              <TextBlock TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="13" Margin="0,0,0,10"
+                         Text="On each laptop, open RunScore and paste these once into the RunSignUp API Caller fields (token is rsu_api_reg). RunScore saves them in its own vault for that Windows account. These values load only from OneDrive ._s2f/runscore-vendor-secrets.json. Sign in to refresh."/>
+              <TextBlock Text="API Caller Token" Margin="0,0,0,4" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
+              <DockPanel Margin="0,0,0,8" LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="Copy" Style="{StaticResource SecondaryButton}"
+                        MinHeight="40" MinWidth="88" Margin="12,0,0,0" Click="CopyRunSignUpApiCallerToken_Click"
+                        ToolTip="Copy the API Caller token for RunScore"/>
+                <TextBox Text="{Binding RunSignUpApiCallerToken, Mode=OneWay}" Padding="10,8"
+                         VerticalContentAlignment="Center" IsReadOnly="True"
+                         Background="#F5F5F5"
+                         FontFamily="Consolas"/>
+              </DockPanel>
+              <TextBlock Text="API Caller Password" Margin="0,0,0,4" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
+              <DockPanel Margin="0,0,0,16" LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="Copy" Style="{StaticResource SecondaryButton}"
+                        MinHeight="40" MinWidth="88" Margin="12,0,0,0" Click="CopyRunSignUpApiCallerPassword_Click"
+                        ToolTip="Copy the API Caller password for RunScore"/>
+                <TextBox Text="{Binding RunSignUpApiCallerPassword, Mode=OneWay}" Padding="10,8"
+                         VerticalContentAlignment="Center" IsReadOnly="True"
+                         Background="#F5F5F5"
+                         FontFamily="Consolas"/>
+              </DockPanel>
+
               <TextBlock Text="OneDrive" Margin="0,0,0,4" FontWeight="SemiBold"/>
               <TextBlock Text="{Binding GraphAccountStatus}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="13"/>
               <StackPanel Orientation="Horizontal" Margin="0,0,0,12">

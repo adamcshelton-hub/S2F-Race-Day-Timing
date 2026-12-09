@@ -1189,6 +1189,12 @@ public partial class MainWindow : Window
     private void CopyRunScoreLicenseKey_Click(object sender, RoutedEventArgs e) =>
         _vm.CopyRunScoreLicenseKey();
 
+    private void CopyRunSignUpApiCallerToken_Click(object sender, RoutedEventArgs e) =>
+        _vm.CopyRunSignUpApiCallerToken();
+
+    private void CopyRunSignUpApiCallerPassword_Click(object sender, RoutedEventArgs e) =>
+        _vm.CopyRunSignUpApiCallerPassword();
+
     /// <summary>
     /// Windows shutdown/logoff. Cancel immediately when a race is checked out so the
     /// session-end timeout does not kill the app before Finish. The close prompt runs

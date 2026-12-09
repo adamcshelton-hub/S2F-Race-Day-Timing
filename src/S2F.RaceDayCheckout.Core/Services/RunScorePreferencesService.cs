@@ -368,6 +368,8 @@ public sealed class RunScorePreferencesService
     /// SMS always from the OneDrive secrets cache.
     /// RaceRoster / RunSignUp use Admin overrides when that login is set; otherwise the cache.
     /// Custom logins are never overwritten by a later secrets.json pull.
+    /// The RunSignUp API Caller token and password are display-only in Admin. RunScore keeps
+    /// them in credentials.&lt;user&gt;.vault, so they must not be written here.
     /// </summary>
     public PreferenceApplyResult EnsureVendorCredentials(
         RunScoreVendorSecrets? secrets = null,

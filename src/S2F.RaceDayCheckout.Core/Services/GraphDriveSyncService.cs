@@ -2061,6 +2061,8 @@ public sealed class GraphDriveSyncService : ICloudLibrarySync
                 parts.Add("vendor credentials");
             if (secrets.HasLicense)
                 parts.Add("license");
+            if (secrets.HasRunSignUpApiCaller)
+                parts.Add("RunSignUp API caller");
             return new CloudSyncResult
             {
                 Success = true,
