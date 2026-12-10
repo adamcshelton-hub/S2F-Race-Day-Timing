@@ -227,10 +227,16 @@
       </Setter>
     </Style>
 
-    <!-- Race-day event rows: checked-out = grey/inactive (not a CTA — Available stays primary). -->
+    <!-- Timing rows only: checked-out = grey/inactive (not a CTA — Available stays primary).
+         Announcer hides the lock label and can still open the race. A stale local
+         _checkout.json from race day must not grey that list. -->
     <Style x:Key="SessionListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource StepListBoxItem}">
       <Style.Triggers>
-        <DataTrigger Binding="{Binding IsActivelyCheckedOut}" Value="True">
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsActivelyCheckedOut}" Value="True"/>
+            <Condition Binding="{Binding DataContext.ShowSessionLock, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+          </MultiDataTrigger.Conditions>
           <Setter Property="Template">
             <Setter.Value>
               <ControlTemplate TargetType="ListBoxItem">
@@ -251,7 +257,7 @@
               </ControlTemplate>
             </Setter.Value>
           </Setter>
-        </DataTrigger>
+        </MultiDataTrigger>
       </Style.Triggers>
     </Style>
 
