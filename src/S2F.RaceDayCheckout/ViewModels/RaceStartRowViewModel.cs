@@ -125,6 +125,27 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     public bool ShowStartMinutePlaceholder => string.IsNullOrEmpty(_startMinuteText);
     public bool HasStartTime => TryReadTimeOfDay(out _);
 
+    private bool _isLastLedSet;
+
+    /// <summary>This card was the last one on the event to finish setting the LED clock.</summary>
+    public bool IsLastLedSet
+    {
+        get => _isLastLedSet;
+        set => Set(ref _isLastLedSet, value);
+    }
+
+    /// <summary>Category plus scheduled start, so the green tab survives a clock-list rebuild.</summary>
+    public string LedSetKey
+    {
+        get
+        {
+            var category = (_categoryText ?? string.Empty).Trim();
+            if (!TryReadTimeOfDay(out var tod))
+                return category;
+            return category + "\0" + RaceStartClock.FormatStartHhMm(tod);
+        }
+    }
+
     /// <summary>The start time currently in the boxes, including an edit that has not been saved yet.</summary>
     public bool TryGetScheduledStart(out TimeSpan timeOfDay) => TryReadTimeOfDay(out timeOfDay);
 

@@ -1068,8 +1068,30 @@ public sealed class MainViewModel : INotifyPropertyChanged
             row.Tick(second);
     }
 
+    private string? _lastLedClockKey;
+    private string? _lastLedClockEventPath;
+
+    /// <summary>Green Set LED Clock tab follows the card that last finished a set.</summary>
+    public void MarkLastLedClock(RaceStartRowViewModel row)
+    {
+        _lastLedClockKey = row.LedSetKey;
+        _lastLedClockEventPath = Active?.ActivePath;
+        ApplyLastLedClock();
+    }
+
+    private void ApplyLastLedClock()
+    {
+        foreach (var row in RaceStarts)
+        {
+            row.IsLastLedSet = _lastLedClockKey is not null
+                && string.Equals(row.LedSetKey, _lastLedClockKey, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private void ReloadRaceStartsFromActive()
     {
+        if (!string.Equals(Active?.ActivePath, _lastLedClockEventPath, StringComparison.OrdinalIgnoreCase))
+            _lastLedClockKey = null;
         _raceStartBoardRebuildSuspended = true;
         try
         {
@@ -1100,6 +1122,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         finally
         {
             _raceStartBoardRebuildSuspended = false;
+            ApplyLastLedClock();
             RebuildRaceStartBoard();
         }
     }
@@ -1452,6 +1475,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         finally
         {
             _raceStartBoardRebuildSuspended = false;
+            ApplyLastLedClock();
             RebuildRaceStartBoard();
         }
 

@@ -620,6 +620,7 @@ public partial class MainWindow : Window
                 return "Finish clock disconnected before Start. The laptop clock is unchanged.";
 
             await _finishClock.SendAsync(FinishClockProtocol.Start, "Start");
+            _vm.MarkLastLedClock(row);
             var done = label + " finish clock will hit zero at " + plan.EventClock + ".";
             _vm.Status = done;
             return done;

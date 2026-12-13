@@ -108,6 +108,11 @@
                                         <Setter Property="Padding" Value="10,2"/>
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                         <Style.Triggers>
+                                          <DataTrigger Binding="{Binding IsLastLedSet}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource SaveBrush}"/>
+                                            <Setter Property="Foreground" Value="White"/>
+                                            <Setter Property="BorderThickness" Value="0"/>
+                                          </DataTrigger>
                                           <MultiDataTrigger>
                                             <MultiDataTrigger.Conditions>
                                               <Condition Binding="{Binding HasStartTime}" Value="True"/>
