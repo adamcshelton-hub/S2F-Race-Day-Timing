@@ -138,7 +138,8 @@ public static class TimerDialog
 
     /// <summary>
     /// Confirm, then keep this card open while the LED clock is programmed.
-    /// Steps and the wait before Start replace the explanation. Close stays up when it finishes.
+    /// Steps and the wait before Start replace the explanation. A finished set closes the card.
+    /// A failure or cancel stays up so the message can be read.
     /// </summary>
     public static void RunLedClock(
         Window? owner,
@@ -184,23 +185,31 @@ public static class TimerDialog
             explanation.Visibility = Visibility.Collapsed;
             status.Visibility = Visibility.Visible;
             status.Text = "Starting…";
+            string result;
             try
             {
-                status.Text = await run(
+                result = await run(
                     line => window.Dispatcher.Invoke(() => status.Text = line),
                     cancel.Token);
             }
             catch (OperationCanceledException)
             {
-                status.Text = "Finish clock start cancelled. The laptop clock is unchanged.";
+                result = "Finish clock start cancelled. The laptop clock is unchanged.";
             }
             catch (Exception ex)
             {
-                status.Text = ex.Message + " The laptop clock is unchanged.";
+                result = ex.Message + " The laptop clock is unchanged.";
             }
 
+            status.Text = result;
             running = false;
             finished = true;
+            if (result.Contains("will hit zero at", StringComparison.Ordinal))
+            {
+                window.DialogResult = true;
+                return;
+            }
+
             stop.Visibility = Visibility.Collapsed;
             close.Visibility = Visibility.Visible;
         };
