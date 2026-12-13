@@ -125,6 +125,9 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     public bool ShowStartMinutePlaceholder => string.IsNullOrEmpty(_startMinuteText);
     public bool HasStartTime => TryReadTimeOfDay(out _);
 
+    /// <summary>The start time currently in the boxes, including an edit that has not been saved yet.</summary>
+    public bool TryGetScheduledStart(out TimeSpan timeOfDay) => TryReadTimeOfDay(out timeOfDay);
+
     public bool HasGunStart => _gunStartTimeOfDay is not null;
 
     /// <summary>Brief “Copied!” on this card after the gun time is copied.</summary>

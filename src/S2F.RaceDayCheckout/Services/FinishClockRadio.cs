@@ -18,6 +18,7 @@ public sealed class FinishClockRadio : IAsyncDisposable
     private GattCharacteristic? _characteristic;
     private TaskCompletionSource<bool>? _ack;
     private string _connectedName = string.Empty;
+    private int _work;
 
     public event Action<ulong, string, int>? Sighted;
     public event Action<string>? Logged;
@@ -27,6 +28,13 @@ public sealed class FinishClockRadio : IAsyncDisposable
         _watcher?.Status == BluetoothLEAdvertisementWatcherStatus.Started;
 
     public bool IsConnected => _characteristic is not null;
+
+    public bool IsBusy => Volatile.Read(ref _work) != 0;
+
+    /// <summary>One programmer at a time. A second caller should cancel or wait.</summary>
+    public bool TryBeginWork() => Interlocked.CompareExchange(ref _work, 1, 0) == 0;
+
+    public void EndWork() => Interlocked.Exchange(ref _work, 0);
 
     public bool CanDisconnect => _device is not null;
 

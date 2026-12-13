@@ -9,15 +9,16 @@ namespace S2F.RaceDayCheckout;
 
 public partial class FinishClockTestWindow : Window
 {
-    private readonly FinishClockRadio _radio = new();
+    private readonly FinishClockRadio _radio;
     private readonly ObservableCollection<FinishClockRow> _clocks = new();
     private readonly Dictionary<ulong, FinishClockRow> _byAddress = new();
     private bool _busy;
     private bool _closing;
     private CancellationTokenSource? _steps;
 
-    public FinishClockTestWindow()
+    public FinishClockTestWindow(FinishClockRadio radio)
     {
+        _radio = radio;
         InitializeComponent();
         ClockList.ItemsSource = _clocks;
         _radio.Sighted += OnSighted;
@@ -110,21 +111,13 @@ public partial class FinishClockTestWindow : Window
     private async void Clear_Click(object sender, RoutedEventArgs e) =>
         await SendStepsAsync(FinishClockProtocol.CountUp(0, 0, 0), "Clear to 00:00:00");
 
-    private async void Window_Closed(object sender, EventArgs e)
+    private void Window_Closed(object sender, EventArgs e)
     {
         _closing = true;
         _steps?.Cancel();
         _radio.Sighted -= OnSighted;
         _radio.Logged -= OnLogged;
         _radio.LinkChanged -= OnLinkChanged;
-        try
-        {
-            await _radio.DisposeAsync();
-        }
-        catch
-        {
-            // The window is already going away.
-        }
     }
 
     private async Task ConnectSelectedAsync()
@@ -171,8 +164,12 @@ public partial class FinishClockTestWindow : Window
 
     private async Task SendStepsAsync(IReadOnlyList<FinishClockProtocol.Step> steps, string label)
     {
-        if (_busy || !_radio.IsConnected)
+        if (_busy || !_radio.IsConnected || !_radio.TryBeginWork())
+        {
+            if (_radio.IsBusy)
+                SetStatus("The finish clock is already being set.");
             return;
+        }
         _busy = true;
         _steps = new CancellationTokenSource();
         RefreshButtons();
@@ -199,14 +196,19 @@ public partial class FinishClockTestWindow : Window
             _steps.Dispose();
             _steps = null;
             _busy = false;
+            _radio.EndWork();
             RefreshButtons();
         }
     }
 
     private async Task SendKeyAsync(byte key, string label)
     {
-        if (_busy || !_radio.IsConnected)
+        if (_busy || !_radio.IsConnected || !_radio.TryBeginWork())
+        {
+            if (_radio.IsBusy)
+                SetStatus("The finish clock is already being set.");
             return;
+        }
         _busy = true;
         RefreshButtons();
         try
@@ -220,6 +222,7 @@ public partial class FinishClockTestWindow : Window
         finally
         {
             _busy = false;
+            _radio.EndWork();
             RefreshButtons();
         }
     }
