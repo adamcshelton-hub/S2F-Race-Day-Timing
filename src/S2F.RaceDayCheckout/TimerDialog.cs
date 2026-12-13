@@ -204,7 +204,8 @@ public static class TimerDialog
             status.Text = result;
             running = false;
             finished = true;
-            if (result.Contains("will hit zero at", StringComparison.Ordinal))
+            if (result.Contains("will hit zero at", StringComparison.Ordinal)
+                || result.Contains("counting up from the gun", StringComparison.Ordinal))
             {
                 window.DialogResult = true;
                 return;

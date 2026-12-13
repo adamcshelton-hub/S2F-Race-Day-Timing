@@ -149,6 +149,29 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     /// <summary>The start time currently in the boxes, including an edit that has not been saved yet.</summary>
     public bool TryGetScheduledStart(out TimeSpan timeOfDay) => TryReadTimeOfDay(out timeOfDay);
 
+    /// <summary>
+    /// Time Set LED Clock should program. A captured gun or a gun typed in the
+    /// boxes wins over the scheduled start. Hundredths stay on the card; the LED uses whole seconds.
+    /// </summary>
+    public bool TryGetLedSource(out TimeSpan timeOfDay, out bool officialGun)
+    {
+        if (TryReadGunFields(out timeOfDay))
+        {
+            officialGun = true;
+            return true;
+        }
+
+        if (_gunStartTimeOfDay is { } stored)
+        {
+            timeOfDay = stored;
+            officialGun = true;
+            return true;
+        }
+
+        officialGun = false;
+        return TryGetScheduledStart(out timeOfDay);
+    }
+
     public bool HasGunStart => _gunStartTimeOfDay is not null;
 
     /// <summary>Brief “Copied!” on this card after the gun time is copied.</summary>

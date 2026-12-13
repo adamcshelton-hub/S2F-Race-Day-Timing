@@ -515,13 +515,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!row.TryGetScheduledStart(out var start))
-        {
-            _vm.Status = "Enter a start time on this clock first.";
-            return;
-        }
-
-        if (!FinishClockEventStart.TryCountdownTo(DateTime.Now, start, out var preview, out var error) || preview is null)
+        if (!TryPlanLed(row, DateTime.Now, out var preview, out var error) || preview is null)
         {
             _vm.Status = error ?? "The laptop clock still has this start.";
             return;
@@ -531,10 +525,21 @@ public partial class MainWindow : Window
         var clockName = string.IsNullOrWhiteSpace(_finishClock.ConnectedName)
             ? "the LED clock"
             : _finishClock.ConnectedName;
-        var summary = "Set LED clock " + clockName + " so it hits zero at " + preview.EventClock
-            + " for " + label + ".\n\n"
-            + "The app programs the countdown, waits about 20 seconds, then presses Start. "
-            + "This laptop clock does not change.";
+        row.TryGetLedSource(out _, out var officialGun);
+        var summary = preview.CountingUp
+            ? "Set LED clock " + clockName + " to the official gun time " + preview.EventClock
+                + " for " + label + ".\n\n"
+                + "The gun has already fired. The app sets the elapsed time, waits about 20 seconds, then presses Start so the LED matches this clock. "
+                + "This laptop clock does not change."
+            : officialGun
+                ? "Set LED clock " + clockName + " so it hits zero at the official gun time " + preview.EventClock
+                    + " for " + label + ".\n\n"
+                    + "The app programs the countdown, waits about 20 seconds, then presses Start. "
+                    + "This laptop clock does not change."
+                : "Set LED clock " + clockName + " so it hits zero at " + preview.EventClock
+                    + " for " + label + ".\n\n"
+                    + "The app programs the countdown, waits about 20 seconds, then presses Start. "
+                    + "This laptop clock does not change.";
 
         var arm = new CancellationTokenSource();
         _finishArm = arm;
@@ -562,10 +567,7 @@ public partial class MainWindow : Window
         if (!_finishClock.IsConnected)
             return "The finish clock disconnected. The laptop clock is unchanged.";
 
-        if (!row.TryGetScheduledStart(out var start))
-            return "Enter a start time on this clock first.";
-
-        if (!FinishClockEventStart.TryCountdownTo(DateTime.Now, start, out var plan, out var error) || plan is null)
+        if (!TryPlanLed(row, DateTime.Now, out var plan, out var error) || plan is null)
             return error ?? "The laptop clock still has this start.";
 
         if (!_finishClock.TryBeginWork())
@@ -621,7 +623,9 @@ public partial class MainWindow : Window
 
             await _finishClock.SendAsync(FinishClockProtocol.Start, "Start");
             _vm.MarkLastLedClock(row);
-            var done = label + " finish clock will hit zero at " + plan.EventClock + ".";
+            var done = plan.CountingUp
+                ? label + " finish clock is counting up from the gun at " + plan.EventClock + "."
+                : label + " finish clock will hit zero at " + plan.EventClock + ".";
             _vm.Status = done;
             return done;
         }
@@ -633,6 +637,28 @@ public partial class MainWindow : Window
         {
             _finishClock.EndWork();
         }
+    }
+
+    /// <summary>
+    /// Official gun (captured or typed on this card) when there is one. Otherwise the scheduled start.
+    /// Recomputed at confirm time so a long read of the dialog does not use a stale 20-second window.
+    /// </summary>
+    private static bool TryPlanLed(
+        RaceStartRowViewModel row,
+        DateTime now,
+        out FinishClockEventStart.Plan? plan,
+        out string? error)
+    {
+        if (!row.TryGetLedSource(out var time, out var officialGun))
+        {
+            plan = null;
+            error = "Enter a start time on this clock first.";
+            return false;
+        }
+
+        return officialGun
+            ? FinishClockEventStart.TryMatchGun(now, time, out plan, out error)
+            : FinishClockEventStart.TryCountdownTo(now, time, out plan, out error);
     }
 
     /// <summary>

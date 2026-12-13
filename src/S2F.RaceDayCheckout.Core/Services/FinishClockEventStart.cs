@@ -1,9 +1,11 @@
 namespace S2F.RaceDayCheckout.Core.Services;
 
 /// <summary>
-/// Programs a finish clock so it hits zero at a race start already on a clock card.
-/// Uses today's start only. A start that is already past, or inside the 20-second
-/// programming window, is refused. The laptop clock is unchanged either way.
+/// Programs a finish clock from a card time.
+/// A scheduled start that is already past, or inside the 20-second programming
+/// window, is refused. An official gun that has already fired is sent as the
+/// elapsed time, then Start, so the LED matches that gun. Today's time only —
+/// nothing rolls to tomorrow. The laptop clock is unchanged either way.
 /// </summary>
 public static class FinishClockEventStart
 {
@@ -16,10 +18,13 @@ public static class FinishClockEventStart
         int ClockH,
         int ClockM,
         int ClockS,
-        string EventClock)
+        string EventClock,
+        bool CountingUp = false)
     {
         public FinishClockProtocol.Step[] Steps() =>
-            FinishClockProtocol.CountDown(ClockH, ClockM, ClockS);
+            CountingUp
+                ? FinishClockProtocol.CountUp(ClockH, ClockM, ClockS)
+                : FinishClockProtocol.CountDown(ClockH, ClockM, ClockS);
 
         public string Display =>
             $"{ClockH:00}:{ClockM:00}:{ClockS:00}";
@@ -56,6 +61,60 @@ public static class FinishClockEventStart
         return true;
     }
 
+    /// <summary>
+    /// Official gun (captured or typed). Still 20 seconds ahead: countdown to that gun.
+    /// Already fired, or inside the programming window: count up the seconds that
+    /// will have elapsed when Start is pressed. Whole seconds only — the LED has no hundredths.
+    /// </summary>
+    public static bool TryMatchGun(DateTime localNow, TimeSpan gunTime, out Plan? plan, out string? error)
+    {
+        plan = null;
+        var eventLocal = RaceStartClock.TruncateToSecond(
+            RaceStartClock.ResolveStartLocal(localNow, gunTime));
+        var eventAt = ToUnixMs(eventLocal);
+        var nowMs = ToUnixMs(localNow);
+        var startAt = CeilSecond(nowMs + ProcessMs);
+        var clock = eventLocal.ToString("HH:mm:ss");
+
+        if (startAt < eventAt)
+        {
+            var remain = (int)((eventAt - startAt) / 1000L);
+            if (remain > MaxSeconds)
+            {
+                error = "Countdown only goes to 99:59:59. The laptop clock still has it.";
+                return false;
+            }
+
+            plan = new Plan(
+                eventAt,
+                startAt,
+                remain / 3600,
+                (remain % 3600) / 60,
+                remain % 60,
+                clock);
+            error = null;
+            return true;
+        }
+
+        var elapsed = (int)((startAt - eventAt) / 1000L);
+        if (elapsed > MaxSeconds)
+        {
+            error = "This gun is more than 99:59:59 ago. The laptop clock still has it.";
+            return false;
+        }
+
+        plan = new Plan(
+            eventAt,
+            startAt,
+            elapsed / 3600,
+            (elapsed % 3600) / 60,
+            elapsed % 60,
+            clock,
+            CountingUp: true);
+        error = null;
+        return true;
+    }
+
     public static bool TooLate(long nowMs, long startAtMs) => nowMs > startAtMs + 250;
 
     public static int SecondsLeft(long nowMs, long startAtMs) =>
@@ -82,4 +141,7 @@ public static class FinishClockEventStart
     }
 
     private static long CeilSecond(long ms) => ((ms + 999L) / 1000L) * 1000L;
+
+    private static long ToUnixMs(DateTime local) =>
+        new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Local)).ToUnixTimeMilliseconds();
 }
