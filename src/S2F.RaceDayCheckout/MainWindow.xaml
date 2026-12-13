@@ -282,8 +282,10 @@
                                                  Background="White" BorderBrush="{StaticResource LineBrush}"
                                                  BorderThickness="1" CaretBrush="{StaticResource AccentBrush}"
                                                  IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                 ToolTip="Category name, set by an admin. Must match the RunScore category."
+                                                 ToolTip="Category name. Must match the RunScore category. Admin PIN required to change this."
                                                  Tag="Category"
+                                                 PreviewMouseLeftButtonDown="RaceStartCategory_PreviewMouseLeftButtonDown"
+                                                 GotFocus="RaceStartCategory_GotFocus"
                                                  LostFocus="RaceStartClockField_LostFocus"
                                                  KeyDown="RaceStartClockField_KeyDown"/>
                                         <TextBlock Text="e.g. 5K" FontSize="13"
@@ -344,7 +346,7 @@
                                                      BorderThickness="0" Background="Transparent"
                                                      CaretBrush="{StaticResource AccentBrush}"
                                                      IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                     ToolTip="Scheduled start hour (00–23). An admin sets this."
+                                                     ToolTip="Scheduled start hour (00–23). Admin PIN required to change this."
                                                      Tag="StartHour"
                                                      GotFocus="RaceStartHour_GotFocus"
                                                      PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
@@ -388,7 +390,7 @@
                                                      BorderThickness="0" Background="Transparent"
                                                      CaretBrush="{StaticResource AccentBrush}"
                                                      IsReadOnly="{Binding DataContext.RaceStartClocksLocked, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                     ToolTip="Scheduled start minute (00–59). An admin sets this."
+                                                     ToolTip="Scheduled start minute (00–59). Admin PIN required to change this."
                                                      Tag="StartMinute"
                                                      GotFocus="RaceStartMinute_GotFocus"
                                                      PreviewTextInput="RaceStartTimeDigit_PreviewTextInput"
@@ -531,6 +533,10 @@
                             Style="{StaticResource HeaderMenuLink}"
                             Click="LaunchRaceRosterKiosk_Click"
                             ToolTip="Opens the RaceRoster timer dashboard full screen, with silent printing. Margins are minimum and the header and footer are off."/>
+                    <Button Content="Finish Clock Test"
+                            Style="{StaticResource HeaderMenuLink}"
+                            Click="FinishClockTest_Click"
+                            ToolTip="Scan for a finish clock, set its time, and send Power, Start, Stop, or Brightness."/>
                   </StackPanel>
                 </Border>
               </Popup>

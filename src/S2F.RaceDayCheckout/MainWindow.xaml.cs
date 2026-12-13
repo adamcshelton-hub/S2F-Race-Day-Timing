@@ -22,9 +22,12 @@ public partial class MainWindow : Window
     private string? _lastAdminFocusKey;
     /// <summary>When true, hour GotFocus keeps caret at end (Backspace from empty MM) instead of SelectAll.</summary>
     private bool _raceStartHourCaretAtEnd;
+    /// <summary>Stops a cancelled PIN dialog from reopening when focus returns to the locked field.</summary>
+    private bool _suppressRaceStartEditPrompt;
     private bool _gunHourCaretAtEnd;
     private bool _gunMinuteCaretAtEnd;
     private bool _gunSecondCaretAtEnd;
+    private FinishClockTestWindow? _finishClockTest;
 
     public MainWindow()
     {
@@ -721,11 +724,48 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RaceStartCategory_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm.CanEditRaceStartClocks)
+            return;
+        // Don't open the PIN dialog inside mouse-down; it swallows the click.
+        e.Handled = true;
+        if (sender is not TextBox box)
+            return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!PromptRaceStartScheduleEdit())
+                return;
+            box.Focus();
+        });
+    }
+
+    private void RaceStartCategory_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox box)
+            return;
+        EnsureRaceStartScheduleEditable(box);
+    }
+
     private void RaceStartTimeArea_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        // Unset time: any click in the time chrome starts at HH so typing replaces helper 00:00.
         if (sender is not FrameworkElement { DataContext: RaceStartRowViewModel row } root)
             return;
+        if (!_vm.CanEditRaceStartClocks)
+        {
+            // Don't open the PIN dialog inside mouse-down; it swallows the click.
+            e.Handled = true;
+            var source = e.OriginalSource as DependencyObject;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (!PromptRaceStartScheduleEdit())
+                    return;
+                FocusClickedStartTimeBox(root, source);
+            });
+            return;
+        }
+
+        // Unset time: any click in the time chrome starts at HH so typing replaces helper 00:00.
         if (!row.ShowStartHourPlaceholder || !row.ShowStartMinutePlaceholder)
             return;
         if (FindTaggedTextBoxNear(root, "StartHour") is not { } hour)
@@ -742,6 +782,8 @@ public partial class MainWindow : Window
     private void RaceStartHour_GotFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox hour)
+            return;
+        if (!EnsureRaceStartScheduleEditable(hour))
             return;
         var caretAtEnd = _raceStartHourCaretAtEnd;
         _raceStartHourCaretAtEnd = false;
@@ -770,6 +812,8 @@ public partial class MainWindow : Window
     private void RaceStartMinute_GotFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox minute)
+            return;
+        if (!EnsureRaceStartScheduleEditable(minute))
             return;
         // Still unset — bounce to HH so entry always starts at hours.
         if (minute.DataContext is RaceStartRowViewModel { ShowStartHourPlaceholder: true }
@@ -866,6 +910,71 @@ public partial class MainWindow : Window
         hour.Focus();
     }
 
+    /// <summary>
+    /// Click or Tab on a locked clock name / start time asks for the Admin PIN.
+    /// False means the dialog was cancelled; the field stays read-only.
+    /// </summary>
+    private bool PromptRaceStartScheduleEdit()
+    {
+        if (_vm.CanEditRaceStartClocks)
+            return true;
+        if (_suppressRaceStartEditPrompt)
+            return false;
+
+        _suppressRaceStartEditPrompt = true;
+        var unlocked = false;
+        try
+        {
+            unlocked = _vm.TryUnlockRaceStartClocks();
+            return unlocked;
+        }
+        finally
+        {
+            if (unlocked)
+                _suppressRaceStartEditPrompt = false;
+            else
+            {
+                // Dialog close restores focus before this returns. Keep the guard until that lands.
+                Dispatcher.BeginInvoke(
+                    DispatcherPriority.Input,
+                    () => _suppressRaceStartEditPrompt = false);
+            }
+        }
+    }
+
+    private bool EnsureRaceStartScheduleEditable(TextBox box)
+    {
+        if (_vm.CanEditRaceStartClocks)
+            return true;
+        if (PromptRaceStartScheduleEdit())
+            return true;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!_vm.CanEditRaceStartClocks && ReferenceEquals(Keyboard.FocusedElement, box))
+                Keyboard.ClearFocus();
+        });
+        return false;
+    }
+
+    private static void FocusClickedStartTimeBox(FrameworkElement root, DependencyObject? source)
+    {
+        TextBox? box = null;
+        for (var node = source; node is not null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (node is TextBox { Tag: "StartHour" or "StartMinute" } tagged)
+            {
+                box = tagged;
+                break;
+            }
+
+            if (ReferenceEquals(node, root))
+                break;
+        }
+
+        (box ?? FindTaggedTextBoxNear(root, "StartHour"))?.Focus();
+    }
+
     private static TextBox? FindTaggedTextBoxNear(DependencyObject start, string tag)
     {
         for (var node = start; node is not null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
@@ -959,6 +1068,20 @@ public partial class MainWindow : Window
     {
         CloseHeaderMenu();
         _vm.LaunchRaceRosterKiosk();
+    }
+
+    private void FinishClockTest_Click(object sender, RoutedEventArgs e)
+    {
+        CloseHeaderMenu();
+        if (_finishClockTest is { IsLoaded: true })
+        {
+            _finishClockTest.Activate();
+            return;
+        }
+
+        _finishClockTest = new FinishClockTestWindow { Owner = this };
+        _finishClockTest.Closed += (_, _) => _finishClockTest = null;
+        _finishClockTest.Show();
     }
 
     private void LaunchTs_Click(object sender, RoutedEventArgs e) => _vm.LaunchTimingAndScoring();

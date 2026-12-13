@@ -335,6 +335,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Admin PIN holders can add, rename, reschedule, or remove start clocks.</summary>
     public bool CanEditRaceStartClocks => IsAdminUnlocked;
 
+    /// <summary>Ask for the Admin PIN when someone tries to edit a clock name or start time.</summary>
+    public bool TryUnlockRaceStartClocks() =>
+        EnsureAdminUnlocked(
+            "Start Clocks",
+            "Enter the Admin PIN to change the clock name or start time.");
+
     /// <summary>Timers can capture or type a gun time. Clock name and scheduled start stay locked.</summary>
     public bool RaceStartClocksLocked => !IsAdminUnlocked;
 
@@ -1164,7 +1170,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
             return;
-        if (!CanEditRaceStartClocks && row.ScheduledIdentityChanged())
+        // Unchanged blur (including the PIN dialog taking focus) must not rebuild the board.
+        if (!row.ScheduledIdentityChanged())
+            return;
+        if (!CanEditRaceStartClocks)
         {
             row.RevertScheduledIdentity();
             Status = "An admin PIN is required to change the clock name or start time.";
