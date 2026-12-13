@@ -1,7 +1,6 @@
 using System.IO;
 using System.Security.Cryptography;
 using Microsoft.Identity.Client;
-using Microsoft.Identity.Client.Desktop;
 using S2F.RaceDayCheckout.Core.Models;
 using S2F.RaceDayCheckout.Core.Services;
 
@@ -20,6 +19,22 @@ public sealed class GraphAuthService : IGraphTokenProvider
 
     /// <summary>Work-account token cache (new file so personal MSA tokens cannot stick).</summary>
     private const string OrgCacheFileName = "token_cache_m365.bin";
+
+    /// <summary>
+    /// How long to wait for the browser to redirect back. Closing the browser does not
+    /// cancel the listener; this is what unblocks the busy overlay.
+    /// </summary>
+    private static readonly TimeSpan BrowserSignInTimeout = TimeSpan.FromMinutes(5);
+
+    private const string BrowserSuccessHtml =
+        "<html><body style=\"font-family:Segoe UI,sans-serif;padding:24px\">" +
+        "<p>Signed in. You can close this window and go back to S2F Race Day Timing.</p>" +
+        "</body></html>";
+
+    private const string BrowserErrorHtml =
+        "<html><body style=\"font-family:Segoe UI,sans-serif;padding:24px\">" +
+        "<p>Sign-in did not finish ({0}). Close this window and try again in S2F Race Day Timing.</p>" +
+        "</body></html>";
 
     private readonly string _clientId;
     private readonly string _tenantId;
@@ -70,16 +85,25 @@ public sealed class GraphAuthService : IGraphTokenProvider
     public async Task<bool> SignInAsync(IntPtr? parentWindow = null, CancellationToken cancellationToken = default)
     {
         var app = EnsureApp();
+        // Work-account (Entra) interactive login must use the system browser.
+        // MSAL's embedded view for this authority is the legacy IE control: the Microsoft
+        // page can show the account as signed in, then fail to return a token to the app.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(BrowserSignInTimeout);
         try
         {
-            // Embedded WebView2 only — closes with the dialog; no leftover Edge tab / no system-browser options.
             var builder = app.AcquireTokenInteractive(Scopes)
                 .WithPrompt(Prompt.SelectAccount)
-                .WithUseEmbeddedWebView(true);
+                .WithUseEmbeddedWebView(false)
+                .WithSystemWebViewOptions(new SystemWebViewOptions
+                {
+                    HtmlMessageSuccess = BrowserSuccessHtml,
+                    HtmlMessageError = BrowserErrorHtml,
+                });
             if (parentWindow is { } hwnd && hwnd != IntPtr.Zero)
                 builder = builder.WithParentActivityOrWindow(hwnd);
 
-            var result = await builder.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            var result = await builder.ExecuteAsync(timeout.Token).ConfigureAwait(false);
             _account = result.Account;
             _memoryToken = result.AccessToken;
             _memoryTokenExpires = result.ExpiresOn;
@@ -87,7 +111,15 @@ public sealed class GraphAuthService : IGraphTokenProvider
         }
         catch (MsalClientException ex) when (ex.ErrorCode == "authentication_canceled")
         {
+            if (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                throw new TimeoutException(
+                    "Sign-in timed out before the browser handed the account back. Try again and finish the browser window.");
             return false;
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "Sign-in timed out before the browser handed the account back. Try again and finish the browser window.");
         }
     }
 
@@ -154,7 +186,6 @@ public sealed class GraphAuthService : IGraphTokenProvider
             .WithAuthority($"https://login.microsoftonline.com/{_tenantId}")
             .WithRedirectUri("http://localhost")
             .WithClientName("S2F Race Day Timing")
-            .WithWindowsEmbeddedBrowserSupport()
             .Build();
 
         if (!_cacheRegistered)

@@ -8,8 +8,8 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>S2F.RaceDayCheckout</RootNamespace>
     <AssemblyName>S2F.RaceDayCheckout</AssemblyName>
-    <Version>1.1.13</Version>
-    <InformationalVersion>1.1.13</InformationalVersion>
+    <Version>1.1.14</Version>
+    <InformationalVersion>1.1.14</InformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- Velopack: custom Main before WPF startup -->
     <StartupObject>S2F.RaceDayCheckout.Program</StartupObject>
@@ -18,7 +18,6 @@
     <ProjectReference Include="..\S2F.RaceDayCheckout.Core\S2F.RaceDayCheckout.Core.csproj" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="Microsoft.Identity.Client" Version="4.67.2" />
-    <PackageReference Include="Microsoft.Identity.Client.Desktop" Version="4.67.2" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
   <ItemGroup>

@@ -3992,10 +3992,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task SignInGraphAsync(IntPtr parentWindow)
     {
+        var signedIn = false;
         try
         {
             Busy = true;
-            BusyTitle = "Signing in to OneDrive…";
+            BusyTitle = "Finish sign-in in the browser window…";
+            ProgressText = "A browser window will open. Sign in there, then come back to this app.";
             var ok = await _graphAuth.SignInAsync(parentWindow);
             if (!ok)
             {
@@ -4003,7 +4005,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
+            signedIn = true;
             Status = "Signed in to OneDrive.";
+            ProgressText = string.Empty;
             NotifyGraphStatus();
             await ReconcileOpenCheckoutAsync().ConfigureAwait(true);
             await SyncVendorSecretsFromGraphAsync().ConfigureAwait(true);
@@ -4013,18 +4017,32 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 ReloadFromDisk();
             UpdateSessionLockPolling();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            var detail = SignInFailureDetail(ex.Message);
+            RaceDayTrace.Write(
+                $"onedrive sign-in failed signedIn={signedIn} error={ex.GetType().Name}: {detail}");
             Alert(
-                "OneDrive sign-in",
-                "Could not sign in to OneDrive. Check the internet connection and try again.\n\n"
-                + "If this keeps happening, ask setup staff for help.");
+                signedIn ? "OneDrive" : "OneDrive sign-in",
+                signedIn
+                    ? "Signed in to OneDrive, but the office list did not load.\n\n" + detail
+                    : "Could not sign in to OneDrive. Check the internet connection and try again.\n\n"
+                      + detail);
         }
         finally
         {
+            ProgressText = string.Empty;
             Busy = false;
             UpdateSessionLockPolling();
         }
+    }
+
+    private static string SignInFailureDetail(string? message)
+    {
+        var line = (message ?? "").Replace("\r\n", "\n").Split('\n', 2)[0].Trim();
+        if (string.IsNullOrWhiteSpace(line))
+            line = "The sign-in window closed before this app got a token.";
+        return line.Length <= 420 ? line : line[..420];
     }
 
     public async Task SignOutGraphAsync()
