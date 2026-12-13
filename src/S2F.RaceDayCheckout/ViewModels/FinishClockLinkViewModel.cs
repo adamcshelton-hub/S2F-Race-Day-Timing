@@ -101,7 +101,7 @@ public sealed class FinishClockLinkViewModel : INotifyPropertyChanged
                 ? ConnectedHeadline()
                 : _clocks.Count == 0
                     ? "No finish clock connected."
-                    : "Tap a clock to connect.";
+                    : "Pick a clock.";
         }
 
         RefreshChrome();
@@ -185,8 +185,8 @@ public sealed class FinishClockLinkViewModel : INotifyPropertyChanged
             if (!_arming && !_connecting && !_radio.IsConnected && _radio.IsScanning)
             {
                 Headline = _clocks.Count == 1
-                    ? "1 clock nearby. Tap it to connect."
-                    : _clocks.Count + " clocks nearby. Tap one to connect.";
+                    ? "1 clock nearby."
+                    : _clocks.Count + " clocks nearby.";
             }
 
             RefreshChrome();

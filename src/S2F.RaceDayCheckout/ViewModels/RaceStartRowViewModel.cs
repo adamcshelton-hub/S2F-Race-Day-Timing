@@ -125,18 +125,6 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     public bool ShowStartMinutePlaceholder => string.IsNullOrEmpty(_startMinuteText);
     public bool HasStartTime => TryReadTimeOfDay(out _);
 
-    private bool _finishClockArming;
-
-    /// <summary>Set Finish Clock while idle. Cancel while this card is programming the LED.</summary>
-    public string FinishClockButtonText => _finishClockArming ? "Cancel" : "Set Finish Clock";
-
-    public void SetFinishClockArming(bool arming)
-    {
-        if (!Set(ref _finishClockArming, arming))
-            return;
-        OnPropertyChanged(nameof(FinishClockButtonText));
-    }
-
     /// <summary>The start time currently in the boxes, including an edit that has not been saved yet.</summary>
     public bool TryGetScheduledStart(out TimeSpan timeOfDay) => TryReadTimeOfDay(out timeOfDay);
 

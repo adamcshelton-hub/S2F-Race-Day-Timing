@@ -499,32 +499,19 @@ public partial class MainWindow : Window
             row.ShowGunHistory = true;
     }
 
-    private RaceStartRowViewModel? _armingRow;
-
-    private async void SetFinishClock_Click(object sender, RoutedEventArgs e)
+    private void SetFinishClock_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: RaceStartRowViewModel row })
             return;
         if (_finishClock.IsBusy)
         {
-            if (_finishArm is not null && ReferenceEquals(_armingRow, row))
-            {
-                _finishArm.Cancel();
-                _vm.Status = "Finish clock start cancelled. The laptop clock is unchanged.";
-            }
-            else
-                _vm.Status = "The finish clock is already being set.";
+            _vm.Status = "The finish clock is already being set.";
             return;
         }
 
-        await ArmFinishClockAsync(row);
-    }
-
-    private async Task ArmFinishClockAsync(RaceStartRowViewModel row)
-    {
         if (!_finishClock.IsConnected)
         {
-            _vm.Status = "Scan for a finish clock above the clocks.";
+            _vm.Status = "Scan for a finish clock on this page.";
             return;
         }
 
@@ -534,64 +521,83 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!FinishClockEventStart.TryCountdownTo(DateTime.Now, start, out var plan, out var error) || plan is null)
+        if (!FinishClockEventStart.TryCountdownTo(DateTime.Now, start, out var preview, out var error) || preview is null)
         {
             _vm.Status = error ?? "The laptop clock still has this start.";
             return;
         }
 
-        if (!_finishClock.TryBeginWork())
+        var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
+        var clockName = string.IsNullOrWhiteSpace(_finishClock.ConnectedName)
+            ? "the LED clock"
+            : _finishClock.ConnectedName;
+        var summary = "Set LED clock " + clockName + " so it hits zero at " + preview.EventClock
+            + " for " + label + ".\n\n"
+            + "The app programs the countdown, waits about 20 seconds, then presses Start. "
+            + "This laptop clock does not change.";
+
+        var arm = new CancellationTokenSource();
+        _finishArm = arm;
+        try
         {
-            _vm.Status = "The finish clock is already being set.";
-            return;
+            TimerDialog.RunLedClock(
+                this,
+                summary,
+                async (report, token) => await ArmFinishClockAsync(row, report, token),
+                arm);
         }
+        finally
+        {
+            if (ReferenceEquals(_finishArm, arm))
+                _finishArm = null;
+            arm.Dispose();
+        }
+    }
+
+    private async Task<string> ArmFinishClockAsync(
+        RaceStartRowViewModel row,
+        Action<string> report,
+        CancellationToken token)
+    {
+        if (!_finishClock.IsConnected)
+            return "The finish clock disconnected. The laptop clock is unchanged.";
+
+        if (!row.TryGetScheduledStart(out var start))
+            return "Enter a start time on this clock first.";
+
+        if (!FinishClockEventStart.TryCountdownTo(DateTime.Now, start, out var plan, out var error) || plan is null)
+            return error ?? "The laptop clock still has this start.";
+
+        if (!_finishClock.TryBeginWork())
+            return "The finish clock is already being set.";
 
         var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
-        var link = _vm.FinishClock;
-        _armingRow = row;
-        row.SetFinishClockArming(true);
-        _finishArm = new CancellationTokenSource();
-        var token = _finishArm.Token;
-        string? hold = null;
+        void Say(string line)
+        {
+            _vm.Status = line;
+            report(line);
+        }
+
         try
         {
             var steps = plan.Steps();
-            var sending = label + ": step 1 of " + steps.Length;
-            _vm.Status = sending;
-            link?.ShowArm(sending);
+            Say(label + ": step 1 of " + steps.Length);
             var programmed = await _finishClock.SendStepsAsync(
                 steps,
                 label,
-                (current, total) => Dispatcher.BeginInvoke(() =>
-                {
-                    var line = label + ": step " + current + " of " + total;
-                    _vm.Status = line;
-                    link?.ShowArm(line);
-                }),
+                (current, total) => Say(label + ": step " + current + " of " + total),
                 token);
             if (token.IsCancellationRequested)
-            {
-                hold = "Finish clock start cancelled. The laptop clock is unchanged.";
-                _vm.Status = hold;
-                return;
-            }
+                return "Finish clock start cancelled. The laptop clock is unchanged.";
 
             if (programmed != label + " finished.")
-            {
-                hold = programmed + " The laptop clock is unchanged.";
-                _vm.Status = hold;
-                return;
-            }
+                return programmed + " The laptop clock is unchanged.";
 
             while (true)
             {
                 var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
                 if (FinishClockEventStart.TooLate(now, plan.StartAtMs))
-                {
-                    hold = "Clock is set, but Start time already passed. The laptop clock is unchanged.";
-                    _vm.Status = hold;
-                    return;
-                }
+                    return "Clock is set, but Start time already passed. The laptop clock is unchanged.";
 
                 if (now >= plan.StartAtMs)
                     break;
@@ -601,44 +607,29 @@ public partial class MainWindow : Window
                     await AlignStartAsync(plan.StartAtMs, token);
                     var aligned = DateTimeOffset.Now.ToUnixTimeMilliseconds();
                     if (FinishClockEventStart.TooLate(aligned, plan.StartAtMs))
-                    {
-                        hold = "Clock is set, but Start time already passed. The laptop clock is unchanged.";
-                        _vm.Status = hold;
-                        return;
-                    }
-
+                        return "Clock is set, but Start time already passed. The laptop clock is unchanged.";
                     break;
                 }
 
-                var left = FinishClockEventStart.SecondsLeft(now, plan.StartAtMs);
-                var waiting = label + ": Start in " + FinishClockEventStart.FormatLead(left);
-                _vm.Status = waiting;
-                link?.ShowArm(waiting);
+                Say(label + ": Start in " + FinishClockEventStart.FormatLead(
+                    FinishClockEventStart.SecondsLeft(now, plan.StartAtMs)));
                 await Task.Delay(wait, token);
             }
 
             if (!_finishClock.IsConnected)
-            {
-                hold = "Finish clock disconnected before Start. The laptop clock is unchanged.";
-                _vm.Status = hold;
-                return;
-            }
+                return "Finish clock disconnected before Start. The laptop clock is unchanged.";
 
             await _finishClock.SendAsync(FinishClockProtocol.Start, "Start");
-            _vm.Status = label + " finish clock will hit zero at " + plan.EventClock + ".";
+            var done = label + " finish clock will hit zero at " + plan.EventClock + ".";
+            _vm.Status = done;
+            return done;
         }
         catch (OperationCanceledException)
         {
-            hold = "Finish clock start cancelled. The laptop clock is unchanged.";
-            _vm.Status = hold;
+            return "Finish clock start cancelled. The laptop clock is unchanged.";
         }
         finally
         {
-            row.SetFinishClockArming(false);
-            _armingRow = null;
-            link?.ClearArm(hold);
-            _finishArm.Dispose();
-            _finishArm = null;
             _finishClock.EndWork();
         }
     }

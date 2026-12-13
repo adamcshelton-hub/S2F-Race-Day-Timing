@@ -137,6 +137,123 @@ public static class TimerDialog
     }
 
     /// <summary>
+    /// Confirm, then keep this card open while the LED clock is programmed.
+    /// Steps and the wait before Start replace the explanation. Close stays up when it finishes.
+    /// </summary>
+    public static void RunLedClock(
+        Window? owner,
+        string summary,
+        Func<Action<string>, CancellationToken, Task<string>> run,
+        CancellationTokenSource cancel)
+    {
+        var window = CreateChromeLess(owner, allowEscapeClose: false);
+        var running = false;
+        var finished = false;
+
+        var explanation = new TextBlock
+        {
+            Text = summary,
+            FontSize = 16,
+            Foreground = Brush("MutedBrush"),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 24,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        var status = new TextBlock
+        {
+            Text = string.Empty,
+            FontSize = 28,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brush("AccentBrush"),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+
+        var confirm = MakeButton("Set LED Clock", "PrimaryButton", () => { });
+        var stop = MakeButton("Cancel", "SecondaryButton", () => { });
+        var close = MakeButton("Close", "PrimaryButton", () => { });
+        confirm.Click += async (_, _) =>
+        {
+            if (running || finished)
+                return;
+            running = true;
+            confirm.Visibility = Visibility.Collapsed;
+            explanation.Visibility = Visibility.Collapsed;
+            status.Visibility = Visibility.Visible;
+            status.Text = "Starting…";
+            try
+            {
+                status.Text = await run(
+                    line => window.Dispatcher.Invoke(() => status.Text = line),
+                    cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                status.Text = "Finish clock start cancelled. The laptop clock is unchanged.";
+            }
+            catch (Exception ex)
+            {
+                status.Text = ex.Message + " The laptop clock is unchanged.";
+            }
+
+            running = false;
+            finished = true;
+            stop.Visibility = Visibility.Collapsed;
+            close.Visibility = Visibility.Visible;
+        };
+        stop.Click += (_, _) =>
+        {
+            if (running)
+            {
+                cancel.Cancel();
+                return;
+            }
+
+            window.DialogResult = false;
+        };
+        close.Visibility = Visibility.Collapsed;
+        close.Click += (_, _) => { window.DialogResult = true; };
+
+        window.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape)
+                return;
+            e.Handled = true;
+            if (running)
+                cancel.Cancel();
+            else if (finished)
+                window.DialogResult = true;
+            else
+                window.DialogResult = false;
+        };
+
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock
+        {
+            Text = "Set LED Clock",
+            FontSize = 26,
+            FontWeight = FontWeights.Bold,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 14)
+        });
+        stack.Children.Add(explanation);
+        stack.Children.Add(status);
+        confirm.Margin = new Thickness(0, 20, 0, 0);
+        stop.Margin = new Thickness(0, 10, 0, 0);
+        close.Margin = new Thickness(0, 20, 0, 0);
+        stack.Children.Add(confirm);
+        stack.Children.Add(stop);
+        stack.Children.Add(close);
+
+        window.Content = DimmedHost(StyleCard(stack));
+        window.ShowDialog();
+    }
+
+    /// <summary>
     /// Soft/force takeover cannot overlay live Entries while RunScore / T&amp;S hold file locks.
     /// Full-screen dim blocks switching to those apps — close only what is actually open, then Continue.
     /// </summary>

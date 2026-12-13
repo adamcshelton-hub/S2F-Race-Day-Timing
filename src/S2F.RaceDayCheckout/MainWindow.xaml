@@ -59,45 +59,67 @@
                                     BorderThickness="1" CornerRadius="12" Padding="6,4"
                                     VerticalAlignment="Stretch" ClipToBounds="True">
                               <DockPanel LastChildFill="True">
-                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal"
-                                            HorizontalAlignment="Center" Margin="0,0,16,2">
-                                  <Button Click="RaceStartShowClock_Click" Cursor="Hand" Focusable="False"
-                                          ToolTip="Clock">
-                                    <Button.Template>
-                                      <ControlTemplate TargetType="Button">
-                                        <TextBlock x:Name="Label" Text="Clock" FontSize="12" Margin="0,0,12,0"/>
-                                        <ControlTemplate.Triggers>
+                                <WrapPanel DockPanel.Dock="Top"
+                                           HorizontalAlignment="Center" Margin="0,0,0,4">
+                                  <Button Content="Clock" Click="RaceStartShowClock_Click" Focusable="False"
+                                          ToolTip="Clock" Margin="0,0,4,0">
+                                    <Button.Style>
+                                      <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                        <Setter Property="FontSize" Value="12"/>
+                                        <Setter Property="MinHeight" Value="26"/>
+                                        <Setter Property="Padding" Value="10,2"/>
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Style.Triggers>
                                           <DataTrigger Binding="{Binding ShowGunHistory}" Value="False">
-                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
-                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource AccentBrush}"/>
-                                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline"/>
+                                            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                                            <Setter Property="Foreground" Value="White"/>
+                                            <Setter Property="BorderThickness" Value="0"/>
                                           </DataTrigger>
-                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="True">
-                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource MutedBrush}"/>
-                                          </DataTrigger>
-                                        </ControlTemplate.Triggers>
-                                      </ControlTemplate>
-                                    </Button.Template>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </Button.Style>
                                   </Button>
-                                  <Button Click="RaceStartShowHistory_Click" Cursor="Hand" Focusable="False"
-                                          ToolTip="Gun time history for this clock">
-                                    <Button.Template>
-                                      <ControlTemplate TargetType="Button">
-                                        <TextBlock x:Name="Label" Text="History" FontSize="12"/>
-                                        <ControlTemplate.Triggers>
+                                  <Button Content="History" Click="RaceStartShowHistory_Click" Focusable="False"
+                                          ToolTip="Gun time history for this clock" Margin="0,0,4,0">
+                                    <Button.Style>
+                                      <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                        <Setter Property="FontSize" Value="12"/>
+                                        <Setter Property="MinHeight" Value="26"/>
+                                        <Setter Property="Padding" Value="10,2"/>
+                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                        <Setter Property="Background" Value="Transparent"/>
+                                        <Style.Triggers>
                                           <DataTrigger Binding="{Binding ShowGunHistory}" Value="True">
-                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold"/>
-                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource AccentBrush}"/>
-                                            <Setter TargetName="Label" Property="TextDecorations" Value="Underline"/>
+                                            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+                                            <Setter Property="Foreground" Value="White"/>
+                                            <Setter Property="BorderThickness" Value="0"/>
                                           </DataTrigger>
-                                          <DataTrigger Binding="{Binding ShowGunHistory}" Value="False">
-                                            <Setter TargetName="Label" Property="Foreground" Value="{StaticResource MutedBrush}"/>
-                                          </DataTrigger>
-                                        </ControlTemplate.Triggers>
-                                      </ControlTemplate>
-                                    </Button.Template>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </Button.Style>
                                   </Button>
-                                </StackPanel>
+                                  <Button Content="Set LED Clock" Click="SetFinishClock_Click" Focusable="False"
+                                          ToolTip="Asks before programming the connected LED clock to hit zero at this start time.">
+                                    <Button.Style>
+                                      <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                        <Setter Property="FontSize" Value="12"/>
+                                        <Setter Property="MinHeight" Value="26"/>
+                                        <Setter Property="Padding" Value="10,2"/>
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                          <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                              <Condition Binding="{Binding HasStartTime}" Value="True"/>
+                                              <Condition Binding="{Binding DataContext.FinishClock.ShowOnCards, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                          </MultiDataTrigger>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </Button.Style>
+                                  </Button>
+                                </WrapPanel>
                                 <Grid>
                               <Viewbox Stretch="Uniform"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -109,26 +131,6 @@
                                             HorizontalAlignment="Stretch" Margin="0,4,0,0"
                                             ToolTip="Sets the actual race start from the laptop clock right now. Or type the gun time in the boxes above, the same way as Start Time."
                                             Click="CaptureGunStart_Click"/>
-                                    <Button DockPanel.Dock="Bottom" Content="{Binding FinishClockButtonText}"
-                                            FontSize="12" Padding="8,4" MinHeight="28"
-                                            HorizontalAlignment="Stretch" Margin="0,4,0,0"
-                                            ToolTip="Programs the connected finish clock to hit zero at this start time, then starts it. The button says Cancel while that is running. If it fails, this laptop clock is unchanged."
-                                            Click="SetFinishClock_Click">
-                                      <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-                                          <Setter Property="Visibility" Value="Collapsed"/>
-                                          <Style.Triggers>
-                                            <MultiDataTrigger>
-                                              <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding HasStartTime}" Value="True"/>
-                                                <Condition Binding="{Binding DataContext.FinishClock.ShowOnCards, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
-                                              </MultiDataTrigger.Conditions>
-                                              <Setter Property="Visibility" Value="Visible"/>
-                                            </MultiDataTrigger>
-                                          </Style.Triggers>
-                                        </Style>
-                                      </Button.Style>
-                                    </Button>
                                     <Button DockPanel.Dock="Bottom" Content="Save"
                                             Style="{StaticResource SaveButton}"
                                             FontSize="12" Padding="8,4" MinHeight="28"
@@ -717,6 +719,10 @@
                     Click="ConfigureManualBackup_Click"
                     ToolTip="Choose RunScore Results locations for Manual Backup."
                     Visibility="{Binding ManualBackup.ShowEnablePrompt, Converter={StaticResource BoolVis}}"/>
+            <ctrl:FinishClockLinkBar DockPanel.Dock="Left"
+                                     DataContext="{Binding FinishClock}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,10,0"/>
             <Border Background="#FFF4E8" BorderBrush="#E6C35C" BorderThickness="1"
                     CornerRadius="6" Padding="10,6">
               <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource InkBrush}"
@@ -1254,7 +1260,6 @@
 
                 <!-- Clocks rail (Manual Backup on): auto columns from width; shrink only at 1 col -->
                 <DockPanel Grid.Column="2" LastChildFill="True" Margin="10,0,0,0">
-                  <ctrl:FinishClockLinkBar DockPanel.Dock="Top" DataContext="{Binding FinishClock}"/>
                   <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" FontSize="13"
                              HorizontalAlignment="Left">
                     <Hyperlink Click="AddRaceStartClock_Click"
@@ -1285,7 +1290,6 @@
                 <!-- Clocks center (Manual Backup off): same auto-fit column rules -->
                 <DockPanel LastChildFill="True"
                            Visibility="{Binding ManualBackup.ShowPanel, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
-                  <ctrl:FinishClockLinkBar DockPanel.Dock="Top" DataContext="{Binding FinishClock}"/>
                   <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" FontSize="13"
                              HorizontalAlignment="Left">
                     <Hyperlink Click="AddRaceStartClock_Click"

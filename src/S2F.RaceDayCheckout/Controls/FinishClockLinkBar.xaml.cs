@@ -6,6 +6,8 @@ namespace S2F.RaceDayCheckout.Controls;
 
 public partial class FinishClockLinkBar : UserControl
 {
+    private bool _pickOpen;
+
     public FinishClockLinkBar()
     {
         InitializeComponent();
@@ -17,9 +19,14 @@ public partial class FinishClockLinkBar : UserControl
 
     private void StopScan_Click(object sender, RoutedEventArgs e) => Link?.StopScan();
 
-    private async void Clock_Click(object sender, RoutedEventArgs e)
+    private void ClockPick_DropDownOpened(object sender, EventArgs e) => _pickOpen = true;
+
+    private async void ClockPick_DropDownClosed(object sender, EventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: FinishClockRow row })
+        if (!_pickOpen)
+            return;
+        _pickOpen = false;
+        if (ClockPick.SelectedItem is FinishClockRow row)
             await (Link?.ConnectAsync(row) ?? Task.CompletedTask);
     }
 
