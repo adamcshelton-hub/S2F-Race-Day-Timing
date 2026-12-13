@@ -64,5 +64,22 @@ public static class FinishClockEventStart
     public static string FormatLead(int seconds) =>
         $"{seconds / 60}:{seconds % 60:00}";
 
+    /// <summary>
+    /// Last slice before Start is a spin, so a timer tick does not send the key late.
+    /// </summary>
+    public const int StartAlignWindowMs = 40;
+
+    /// <summary>
+    /// How long to <c>Task.Delay</c> before Start. 0 means spin until <paramref name="startAtMs"/>.
+    /// </summary>
+    public static int CoarseWaitMs(long nowMs, long startAtMs)
+    {
+        var left = startAtMs - nowMs;
+        if (left <= StartAlignWindowMs)
+            return 0;
+        var delay = (int)Math.Min(250, left - StartAlignWindowMs);
+        return Math.Max(1, delay);
+    }
+
     private static long CeilSecond(long ms) => ((ms + 999L) / 1000L) * 1000L;
 }

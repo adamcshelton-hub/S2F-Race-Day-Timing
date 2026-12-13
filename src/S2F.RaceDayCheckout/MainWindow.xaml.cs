@@ -595,12 +595,26 @@ public partial class MainWindow : Window
 
                 if (now >= plan.StartAtMs)
                     break;
+                var wait = FinishClockEventStart.CoarseWaitMs(now, plan.StartAtMs);
+                if (wait == 0)
+                {
+                    await AlignStartAsync(plan.StartAtMs, token);
+                    var aligned = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                    if (FinishClockEventStart.TooLate(aligned, plan.StartAtMs))
+                    {
+                        hold = "Clock is set, but Start time already passed. The laptop clock is unchanged.";
+                        _vm.Status = hold;
+                        return;
+                    }
+
+                    break;
+                }
+
                 var left = FinishClockEventStart.SecondsLeft(now, plan.StartAtMs);
                 var waiting = label + ": Start in " + FinishClockEventStart.FormatLead(left);
                 _vm.Status = waiting;
                 link?.ShowArm(waiting);
-                var delay = (int)Math.Min(250, Math.Max(20, plan.StartAtMs - now));
-                await Task.Delay(delay, token);
+                await Task.Delay(wait, token);
             }
 
             if (!_finishClock.IsConnected)
@@ -627,6 +641,23 @@ public partial class MainWindow : Window
             _finishArm = null;
             _finishClock.EndWork();
         }
+    }
+
+    /// <summary>
+    /// Spin the last few milliseconds so Start is sent on the laptop second, not a timer tick later.
+    /// </summary>
+    private static async Task AlignStartAsync(long startAtMs, CancellationToken token)
+    {
+        var anchorMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Task.Run(() =>
+        {
+            while (anchorMs + watch.ElapsedMilliseconds < startAtMs)
+            {
+                token.ThrowIfCancellationRequested();
+                Thread.SpinWait(64);
+            }
+        }, token);
     }
 
     private void CaptureGunStart_Click(object sender, RoutedEventArgs e)

@@ -33,6 +33,17 @@ public class FinishClockEventStartTests
     }
 
     [Fact]
+    public void CoarseWaitLeavesTheLastSliceForASpin()
+    {
+        var start = 1_000_000L;
+        Assert.Equal(250, FinishClockEventStart.CoarseWaitMs(start - 10_000, start));
+        Assert.Equal(1, FinishClockEventStart.CoarseWaitMs(start - (FinishClockEventStart.StartAlignWindowMs + 1), start));
+        Assert.Equal(0, FinishClockEventStart.CoarseWaitMs(start - FinishClockEventStart.StartAlignWindowMs, start));
+        Assert.Equal(0, FinishClockEventStart.CoarseWaitMs(start - 10, start));
+        Assert.Equal(0, FinishClockEventStart.CoarseWaitMs(start + 5, start));
+    }
+
+    [Fact]
     public void TwentyFourHundredIsTonightsMidnight()
     {
         var now = new DateTime(2026, 6, 15, 23, 50, 0, DateTimeKind.Local);

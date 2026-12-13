@@ -5,8 +5,8 @@ namespace S2F.RaceDayCheckout.Services;
 
 /// <summary>
 /// Windows clock sync. First install asks for administrator permission once and registers a
-/// scheduled task. Later, clicking the time runs that task. The line under the clock follows
-/// the latest HTTPS check. Checkout is never blocked.
+/// scheduled task. Later, clicking the time runs that task. NTP is preferred; HTTPS Date is
+/// the fallback when UDP 123 does not answer. Checkout is never blocked.
 /// </summary>
 public static class SystemTimeSyncPrompt
 {
@@ -107,7 +107,7 @@ public static class SystemTimeSyncPrompt
             notify?.Invoke(ClockHeaderNotice.Checking);
 
         var before = await ProbeAsync().ConfigureAwait(true);
-        var beforeReading = SystemTimeSyncPolicy.ClassifySkew(before.AbsoluteSkew);
+        var beforeReading = SystemTimeSyncPolicy.ClassifySkew(before.AbsoluteSkew, before.Precise);
         RaceDayTrace.Write(
             $"time-sync probe ok={before.Success} skew={(before.AbsoluteSkew is { } s ? s.TotalSeconds.ToString("0.0") + "s" : "n/a")} detail={before.Detail}");
 
@@ -118,7 +118,7 @@ public static class SystemTimeSyncPrompt
             return;
         }
 
-        if (!manual && !SystemTimeSyncPolicy.ShouldAttemptCorrection(before.AbsoluteSkew))
+        if (!manual && !SystemTimeSyncPolicy.ShouldAttemptCorrection(before.AbsoluteSkew, before.Precise))
         {
             notify?.Invoke(ClockHeaderNotice.Hidden);
             return;
@@ -128,7 +128,7 @@ public static class SystemTimeSyncPrompt
         {
             if (!manual)
             {
-                MaybeWarn(owner, before.AbsoluteSkew, DateTimeOffset.Now);
+                MaybeWarn(owner, before.AbsoluteSkew, DateTimeOffset.Now, before.Precise);
                 notify?.Invoke(ClockHeaderNotice.ForReading(beforeReading, before.AbsoluteSkew, attemptedCorrection: false, manual: false));
                 return;
             }
@@ -148,7 +148,7 @@ public static class SystemTimeSyncPrompt
         if (trigger is null)
         {
             if (!manual)
-                MaybeWarn(owner, before.AbsoluteSkew, DateTimeOffset.Now);
+                MaybeWarn(owner, before.AbsoluteSkew, DateTimeOffset.Now, before.Precise);
             notify?.Invoke(ClockHeaderNotice.ForReading(beforeReading, before.AbsoluteSkew, attemptedCorrection: false, manual));
             return;
         }
@@ -157,7 +157,7 @@ public static class SystemTimeSyncPrompt
         RaceDayTrace.Write(
             $"time-sync after ok={after.Success} skew={(after.AbsoluteSkew is { } a ? a.TotalSeconds.ToString("0.0") + "s" : "n/a")} detail={after.Detail} task={trigger.Value.Detail}");
 
-        var reading = SystemTimeSyncPolicy.ClassifySkew(after.AbsoluteSkew);
+        var reading = SystemTimeSyncPolicy.ClassifySkew(after.AbsoluteSkew, after.Precise);
         if (SystemTimeSyncPolicy.ShouldPersistSuccess(reading))
         {
             PersistSuccess();
@@ -173,6 +173,7 @@ public static class SystemTimeSyncPrompt
         }
 
         var skew = after.AbsoluteSkew ?? before.AbsoluteSkew;
+        var precise = after.Success ? after.Precise : before.Precise;
         var notice = ClockHeaderNotice.ForReading(reading, skew, attemptedCorrection: true, manual);
         notify?.Invoke(notice);
 
@@ -190,7 +191,7 @@ public static class SystemTimeSyncPrompt
         }
 
         if (!manual)
-            MaybeWarn(owner, skew, DateTimeOffset.Now);
+            MaybeWarn(owner, skew, DateTimeOffset.Now, precise);
     }
 
     private static async Task<ClockSyncTaskRunner.TriggerResult?> TriggerAsync(
@@ -201,7 +202,8 @@ public static class SystemTimeSyncPrompt
         bool allowRepair)
     {
         var id = Guid.NewGuid().ToString("N");
-        if (!TryWrite(owner, notify, id, referenceUtc, manual))
+        var utc = await FreshUtcAsync(referenceUtc).ConfigureAwait(true);
+        if (!TryWrite(owner, notify, id, utc, manual))
             return null;
 
         var trigger = await ClockSyncTaskRunner
@@ -215,7 +217,8 @@ public static class SystemTimeSyncPrompt
                 return null;
 
             id = Guid.NewGuid().ToString("N");
-            if (!TryWrite(owner, notify, id, referenceUtc, manual))
+            utc = await FreshUtcAsync(utc).ConfigureAwait(true);
+            if (!TryWrite(owner, notify, id, utc, manual))
                 return null;
 
             trigger = await ClockSyncTaskRunner
@@ -292,8 +295,31 @@ public static class SystemTimeSyncPrompt
         }
     }
 
+    private static async Task<DateTimeOffset?> FreshUtcAsync(DateTimeOffset? fallback)
+    {
+        var fresh = await ProbeAsync().ConfigureAwait(true);
+        return fresh.Success ? fresh.ReferenceUtc : fallback;
+    }
+
     private static async Task<HttpDateProbeResult> ProbeAsync()
     {
+        try
+        {
+            using var ntp = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var precise = await NtpTimeProbe.ProbeAsync(ntp.Token).ConfigureAwait(true);
+            if (precise.Success)
+                return precise;
+            RaceDayTrace.Write("time-sync ntp missed detail=" + precise.Detail);
+        }
+        catch (OperationCanceledException)
+        {
+            RaceDayTrace.Write("time-sync ntp missed detail=budget");
+        }
+        catch (Exception ex)
+        {
+            RaceDayTrace.Write($"time-sync ntp error={ex.GetType().Name}: {ex.Message}");
+        }
+
         using var http = HttpDateTimeProbe.CreateDefaultClient();
         var prober = new HttpDateTimeProbe(http, () => DateTimeOffset.UtcNow);
         using var cts = new CancellationTokenSource(SystemTimeSyncPolicy.ProbeBudget);
@@ -315,11 +341,11 @@ public static class SystemTimeSyncPrompt
         store.Save(settings);
     }
 
-    private static void MaybeWarn(Window? owner, TimeSpan? absoluteSkew, DateTimeOffset localNow)
+    private static void MaybeWarn(Window? owner, TimeSpan? absoluteSkew, DateTimeOffset localNow, bool precise)
     {
         var store = new SettingsStore();
         var settings = store.Load();
-        if (!SystemTimeSyncPolicy.ShouldWarnAboutSkew(absoluteSkew, settings, localNow))
+        if (!SystemTimeSyncPolicy.ShouldWarnAboutSkew(absoluteSkew, settings, localNow, precise))
             return;
 
         var seconds = absoluteSkew?.TotalSeconds ?? 0;

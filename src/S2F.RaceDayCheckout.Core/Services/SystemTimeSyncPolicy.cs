@@ -10,16 +10,24 @@ namespace S2F.RaceDayCheckout.Core.Services;
 public static class SystemTimeSyncPolicy
 {
     /// <summary>
-    /// Skew at or above this triggers an elevated correction attempt.
-    /// 1s is the practical floor for HTTPS <c>Date</c> (second resolution); <c>w32tm</c> may land closer when NTP works.
+    /// Skew at or above this triggers an elevated correction attempt for an HTTPS Date reading.
+    /// 1s is the practical floor for that header (second resolution).
     /// </summary>
     public static readonly TimeSpan CorrectThreshold = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// After sync failure, warn staff when remaining skew reaches this.
+    /// NTP readings are sub-second. Correct once the laptop is this far off.
+    /// </summary>
+    public static readonly TimeSpan NtpCorrectThreshold = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>
+    /// After sync failure, warn staff when remaining HTTPS skew reaches this.
     /// Slightly above <see cref="CorrectThreshold"/> so HTTP Date quantization does not false-alarm.
     /// </summary>
     public static readonly TimeSpan WarnThreshold = TimeSpan.FromSeconds(2);
+
+    /// <summary>Warn after a failed NTP correction once remaining skew reaches this.</summary>
+    public static readonly TimeSpan NtpWarnThreshold = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Skip another success-path elevate when last OK sync was this recent and skew is unknown.</summary>
     public static readonly TimeSpan RecentSuccessWindow = TimeSpan.FromHours(12);
@@ -55,23 +63,29 @@ public static class SystemTimeSyncPolicy
     /// there is no reference time, and NTP is often blocked on the same hotspot.
     /// A prior UAC cancel does not suppress this: the scheduled task does not prompt.
     /// </summary>
-    public static bool ShouldAttemptCorrection(TimeSpan? absoluteSkew) =>
-        absoluteSkew is { } skew && skew >= CorrectThreshold;
+    public static bool ShouldAttemptCorrection(TimeSpan? absoluteSkew, bool precise = false) =>
+        absoluteSkew is { } skew && skew >= CorrectionFloor(precise);
 
-    /// <summary>What a fresh HTTPS measurement says about the laptop clock.</summary>
-    public static ClockSyncReading ClassifySkew(TimeSpan? absoluteSkew)
+    /// <summary>What a fresh measurement says about the laptop clock.</summary>
+    public static ClockSyncReading ClassifySkew(TimeSpan? absoluteSkew, bool precise = false)
     {
         if (absoluteSkew is not { } skew)
             return ClockSyncReading.Unknown;
 
-        if (skew < CorrectThreshold)
+        if (skew < CorrectionFloor(precise))
             return ClockSyncReading.Confirmed;
 
-        if (skew < WarnThreshold)
+        if (skew < WarningFloor(precise))
             return ClockSyncReading.Close;
 
         return ClockSyncReading.Off;
     }
+
+    private static TimeSpan CorrectionFloor(bool precise) =>
+        precise ? NtpCorrectThreshold : CorrectThreshold;
+
+    private static TimeSpan WarningFloor(bool precise) =>
+        precise ? NtpWarnThreshold : WarnThreshold;
 
     /// <summary>
     /// Persist a success only when a fresh probe landed inside the warn band.
@@ -83,9 +97,10 @@ public static class SystemTimeSyncPolicy
     public static bool ShouldWarnAboutSkew(
         TimeSpan? absoluteSkew,
         AppSettings settings,
-        DateTimeOffset localNow)
+        DateTimeOffset localNow,
+        bool precise = false)
     {
-        if (absoluteSkew is not { } skew || skew < WarnThreshold)
+        if (absoluteSkew is not { } skew || skew < WarningFloor(precise))
             return false;
         return !WasSkewWarnedToday(settings, localNow);
     }

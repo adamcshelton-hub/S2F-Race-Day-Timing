@@ -41,6 +41,20 @@ public class SystemTimeSyncPolicyTests
     }
 
     [Fact]
+    public void NtpSkew_CorrectsBelowTheHttpsFloor()
+    {
+        var tenth = TimeSpan.FromMilliseconds(100);
+        var quarter = TimeSpan.FromMilliseconds(250);
+        var late = TimeSpan.FromMilliseconds(600);
+        Assert.Equal(ClockSyncReading.Confirmed, SystemTimeSyncPolicy.ClassifySkew(tenth, precise: true));
+        Assert.False(SystemTimeSyncPolicy.ShouldAttemptCorrection(tenth, precise: true));
+        Assert.Equal(ClockSyncReading.Close, SystemTimeSyncPolicy.ClassifySkew(quarter, precise: true));
+        Assert.True(SystemTimeSyncPolicy.ShouldAttemptCorrection(quarter, precise: true));
+        Assert.Equal(ClockSyncReading.Off, SystemTimeSyncPolicy.ClassifySkew(late, precise: true));
+        Assert.False(SystemTimeSyncPolicy.ShouldAttemptCorrection(quarter));
+    }
+
+    [Fact]
     public void ClassifySkew_BandsMatchThresholds()
     {
         Assert.Equal(ClockSyncReading.Unknown, SystemTimeSyncPolicy.ClassifySkew(null));

@@ -7,7 +7,8 @@ public readonly record struct HttpDateProbeResult(
     bool Success,
     DateTimeOffset? ReferenceUtc,
     TimeSpan? AbsoluteSkew,
-    string Detail);
+    string Detail,
+    bool Precise = false);
 
 /// <summary>
 /// Estimates true UTC from HTTPS <c>Date</c> response headers (no NTP / UDP 123).
