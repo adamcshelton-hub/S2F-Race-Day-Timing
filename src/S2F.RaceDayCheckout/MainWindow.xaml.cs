@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private bool _gunMinuteCaretAtEnd;
     private bool _gunSecondCaretAtEnd;
     private readonly FinishClockRadio _finishClock = new();
+    private readonly FinishClockColorList _finishClockColors = new();
     private FinishClockTestWindow? _finishClockTest;
     private CancellationTokenSource? _finishArm;
 
@@ -1241,7 +1242,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _finishClockTest = new FinishClockTestWindow(_finishClock) { Owner = this };
+        _finishClockTest = new FinishClockTestWindow(_finishClock, _finishClockColors) { Owner = this };
         _finishClockTest.Closed += (_, _) => _finishClockTest = null;
         _finishClockTest.Show();
     }

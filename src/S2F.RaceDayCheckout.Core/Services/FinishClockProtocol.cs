@@ -18,6 +18,20 @@ public static class FinishClockProtocol
     public const byte Start = 0xA0;
     public const byte Stop = 0x60;
     public const byte Brightness = 0x50;
+    public const byte Color = 0x98;
+    public const byte Mem = 0x82;
+
+    public const string ColorChoice = "COLOR";
+    public const string MemChoice = "MEM";
+
+    /// <summary>Clocks whose color command has been confirmed. Staffing reports fill in the rest.</summary>
+    private static readonly Dictionary<string, string> KnownColor = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["5525"] = MemChoice,
+        ["5B89"] = ColorChoice,
+        ["7D2E"] = MemChoice,
+        ["EF8B"] = ColorChoice,
+    };
 
     /// <summary>Digit keys 0–9. These are not ASCII.</summary>
     private static readonly byte[] DigitKeys =
@@ -28,6 +42,83 @@ public static class FinishClockProtocol
     public readonly record struct Step(byte Key, int PauseMs);
 
     public static byte[] Frame(byte key) => [0x48, 0x4B, key, 0x04];
+
+    public static string ClockId(string? name)
+    {
+        var cleaned = CleanName(name);
+        if (cleaned.StartsWith("Race", StringComparison.OrdinalIgnoreCase))
+            cleaned = cleaned[4..];
+        return cleaned.ToUpperInvariant();
+    }
+
+    /// <summary>Confirmed clocks win, then a saved or staffing report. Unknown clocks do not send Color.</summary>
+    public static byte? ColorKey(string? name, IReadOnlyDictionary<string, string>? saved = null)
+    {
+        var id = ClockId(name);
+        if (KnownColor.TryGetValue(id, out var known))
+            return KeyForChoice(known);
+        if (saved is not null && saved.TryGetValue(id, out var reported))
+            return KeyForChoice(reported);
+        return null;
+    }
+
+    public static IReadOnlyDictionary<string, string> MergeColorChoices(
+        IReadOnlyDictionary<string, string>? remote,
+        IReadOnlyDictionary<string, string>? local)
+    {
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        AddChoices(merged, remote);
+        AddChoices(merged, local);
+        return merged;
+    }
+
+    /// <summary>Parse staffing GET /api/clock-reports. Confirmed clocks are applied by ColorKey, not here.</summary>
+    public static IReadOnlyDictionary<string, string> ParseColorListJson(string? raw)
+    {
+        var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(raw))
+            return merged;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (!doc.RootElement.TryGetProperty("clocks", out var clocks)
+                || clocks.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return merged;
+            foreach (var prop in clocks.EnumerateObject())
+            {
+                var id = prop.Name.Trim().ToUpperInvariant();
+                var command = prop.Value.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? prop.Value.GetString()?.Trim().ToUpperInvariant()
+                    : null;
+                if (id.Length == 4 && IsHex(id) && (command == ColorChoice || command == MemChoice))
+                    merged[id] = command;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return merged;
+        }
+
+        return merged;
+    }
+
+    private static void AddChoices(Dictionary<string, string> merged, IReadOnlyDictionary<string, string>? source)
+    {
+        if (source is null)
+            return;
+        foreach (var pair in source)
+        {
+            var id = pair.Key.Trim().ToUpperInvariant();
+            var command = pair.Value.Trim().ToUpperInvariant();
+            if (id.Length == 4 && IsHex(id) && (command == ColorChoice || command == MemChoice))
+                merged[id] = command;
+        }
+    }
+
+    private static byte? KeyForChoice(string choice) =>
+        choice.Equals(MemChoice, StringComparison.OrdinalIgnoreCase) ? Mem
+        : choice.Equals(ColorChoice, StringComparison.OrdinalIgnoreCase) ? Color
+        : null;
 
     /// <summary>Empty is 0. Hours for a display time go to 99. Minutes and seconds go to 59.</summary>
     public static bool TryParsePart(string? raw, int max, out int value, out string? error)

@@ -11,6 +11,43 @@ public class FinishClockProtocolTests
         Assert.Equal(new byte[] { 0x48, 0x4B, 0xA0, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Start));
         Assert.Equal(new byte[] { 0x48, 0x4B, 0x60, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Stop));
         Assert.Equal(new byte[] { 0x48, 0x4B, 0x50, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Brightness));
+        Assert.Equal(new byte[] { 0x48, 0x4B, 0x98, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Color));
+        Assert.Equal(new byte[] { 0x48, 0x4B, 0x82, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Mem));
+    }
+
+    [Fact]
+    public void ColorKey_UsesKnownThenSaved_AndLeavesUnknownOff()
+    {
+        Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("7D2E"));
+        Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("Race7D2E"));
+        Assert.Equal(FinishClockProtocol.Color, FinishClockProtocol.ColorKey("5B89"));
+        Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("7D2E", new Dictionary<string, string>
+        {
+            ["7D2E"] = FinishClockProtocol.ColorChoice,
+        }));
+        Assert.Null(FinishClockProtocol.ColorKey("AB12"));
+        Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("AB12", new Dictionary<string, string>
+        {
+            ["AB12"] = FinishClockProtocol.MemChoice,
+        }));
+    }
+
+    [Fact]
+    public void ParseColorListJson_KeepsHexClockIds_AndMergeLetsLocalWin()
+    {
+        var remote = FinishClockProtocol.ParseColorListJson(
+            """{"clocks":{"AB12":"MEM","7D2E":"COLOR","nope":"MEM"}}""");
+        Assert.Equal(FinishClockProtocol.MemChoice, remote["AB12"]);
+        Assert.Equal(FinishClockProtocol.ColorChoice, remote["7D2E"]);
+        Assert.False(remote.ContainsKey("nope"));
+        var merged = FinishClockProtocol.MergeColorChoices(
+            remote,
+            new Dictionary<string, string> { ["AB12"] = FinishClockProtocol.ColorChoice });
+        Assert.Equal(FinishClockProtocol.ColorChoice, merged["AB12"]);
+        Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("7D2E", merged));
+        Assert.Equal(FinishClockProtocol.Color, FinishClockProtocol.ColorKey("AB12", merged));
+        Assert.Empty(FinishClockProtocol.ParseColorListJson("{"));
+        Assert.Empty(FinishClockProtocol.ParseColorListJson(null));
     }
 
     [Theory]
