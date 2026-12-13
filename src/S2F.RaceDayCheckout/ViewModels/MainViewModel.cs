@@ -897,6 +897,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
         set => Set(ref _status, value);
     }
 
+    /// <summary>Scan, connect, and the live set readout on the timing clock page.</summary>
+    public FinishClockLinkViewModel? FinishClock { get; private set; }
+
+    public void UseFinishClock(FinishClockRadio radio)
+    {
+        FinishClock?.Detach();
+        FinishClock = new FinishClockLinkViewModel(radio);
+        OnPropertyChanged(nameof(FinishClock));
+    }
+
     public string ProgressText
     {
         get => _progressText;

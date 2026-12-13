@@ -109,13 +109,26 @@
                                             HorizontalAlignment="Stretch" Margin="0,4,0,0"
                                             ToolTip="Sets the actual race start from the laptop clock right now. Or type the gun time in the boxes above, the same way as Start Time."
                                             Click="CaptureGunStart_Click"/>
-                                    <Button DockPanel.Dock="Bottom" Content="Set Finish Clock"
-                                            Style="{StaticResource SecondaryButton}"
+                                    <Button DockPanel.Dock="Bottom" Content="{Binding FinishClockButtonText}"
                                             FontSize="12" Padding="8,4" MinHeight="28"
                                             HorizontalAlignment="Stretch" Margin="0,4,0,0"
-                                            Visibility="{Binding HasStartTime, Converter={StaticResource BoolVis}}"
-                                            ToolTip="Programs the connected finish clock to hit zero at this start time, then starts it. If that fails, this laptop clock is unchanged."
-                                            Click="SetFinishClock_Click"/>
+                                            ToolTip="Programs the connected finish clock to hit zero at this start time, then starts it. The button says Cancel while that is running. If it fails, this laptop clock is unchanged."
+                                            Click="SetFinishClock_Click">
+                                      <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                          <Setter Property="Visibility" Value="Collapsed"/>
+                                          <Style.Triggers>
+                                            <MultiDataTrigger>
+                                              <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasStartTime}" Value="True"/>
+                                                <Condition Binding="{Binding DataContext.FinishClock.ShowOnCards, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                                              </MultiDataTrigger.Conditions>
+                                              <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                          </Style.Triggers>
+                                        </Style>
+                                      </Button.Style>
+                                    </Button>
                                     <Button DockPanel.Dock="Bottom" Content="Save"
                                             Style="{StaticResource SaveButton}"
                                             FontSize="12" Padding="8,4" MinHeight="28"
@@ -1241,6 +1254,7 @@
 
                 <!-- Clocks rail (Manual Backup on): auto columns from width; shrink only at 1 col -->
                 <DockPanel Grid.Column="2" LastChildFill="True" Margin="10,0,0,0">
+                  <ctrl:FinishClockLinkBar DockPanel.Dock="Top" DataContext="{Binding FinishClock}"/>
                   <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" FontSize="13"
                              HorizontalAlignment="Left">
                     <Hyperlink Click="AddRaceStartClock_Click"
@@ -1271,6 +1285,7 @@
                 <!-- Clocks center (Manual Backup off): same auto-fit column rules -->
                 <DockPanel LastChildFill="True"
                            Visibility="{Binding ManualBackup.ShowPanel, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
+                  <ctrl:FinishClockLinkBar DockPanel.Dock="Top" DataContext="{Binding FinishClock}"/>
                   <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" FontSize="13"
                              HorizontalAlignment="Left">
                     <Hyperlink Click="AddRaceStartClock_Click"
