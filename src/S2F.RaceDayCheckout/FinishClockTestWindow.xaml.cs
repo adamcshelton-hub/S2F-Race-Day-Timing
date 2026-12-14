@@ -10,21 +10,24 @@ namespace S2F.RaceDayCheckout;
 public partial class FinishClockTestWindow : Window
 {
     private readonly FinishClockRadio _radio;
+    private readonly FinishClockColorList _colors;
     private readonly ObservableCollection<FinishClockRow> _clocks = new();
     private readonly Dictionary<ulong, FinishClockRow> _byAddress = new();
     private bool _busy;
     private bool _closing;
     private CancellationTokenSource? _steps;
 
-    public FinishClockTestWindow(FinishClockRadio radio)
+    public FinishClockTestWindow(FinishClockRadio radio, FinishClockColorList colors)
     {
         _radio = radio;
+        _colors = colors;
         InitializeComponent();
         ClockList.ItemsSource = _clocks;
         _radio.Sighted += OnSighted;
         _radio.Logged += OnLogged;
         _radio.LinkChanged += OnLinkChanged;
         RefreshButtons();
+        _ = LoadColorsAsync();
     }
 
     private void Scan_Click(object sender, RoutedEventArgs e)
@@ -93,6 +96,18 @@ public partial class FinishClockTestWindow : Window
 
     private async void Brightness_Click(object sender, RoutedEventArgs e) =>
         await SendKeyAsync(FinishClockProtocol.Brightness, "Brightness");
+
+    private async void Color_Click(object sender, RoutedEventArgs e)
+    {
+        var key = FinishClockProtocol.ColorKey(_radio.ConnectedName, _colors.Choices);
+        if (key is null)
+        {
+            SetStatus("Color is not set for this clock yet.");
+            return;
+        }
+
+        await SendKeyAsync(key.Value, "Color");
+    }
 
     private async void SetDown_Click(object sender, RoutedEventArgs e)
     {
@@ -303,9 +318,25 @@ public partial class FinishClockTestWindow : Window
         StartButton.IsEnabled = keys;
         StopButton.IsEnabled = keys;
         BrightnessButton.IsEnabled = keys;
+        ColorButton.IsEnabled = keys
+            && FinishClockProtocol.ColorKey(_radio.ConnectedName, _colors.Choices) is not null;
         SetDownButton.IsEnabled = keys;
         SetUpButton.IsEnabled = keys;
         ClearButton.IsEnabled = keys;
+    }
+
+    private async Task LoadColorsAsync()
+    {
+        var ok = await _colors.RefreshAsync();
+        if (_closing)
+            return;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            AppendLog(ok
+                ? "Loaded clock colors from staffing."
+                : "Could not load clock colors from staffing. Known clocks still work.");
+            RefreshButtons();
+        });
     }
 
     private void SetStatus(string text) => StatusText.Text = text;
