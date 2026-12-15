@@ -560,10 +560,10 @@
                             Style="{StaticResource HeaderMenuLink}"
                             Click="LaunchRaceRosterKiosk_Click"
                             ToolTip="Opens the RaceRoster timer dashboard full screen, with silent printing. Margins are minimum and the header and footer are off."/>
-                    <Button Content="Finish Clock Test"
+                    <Button Content="Finish Clock"
                             Style="{StaticResource HeaderMenuLink}"
                             Click="FinishClockTest_Click"
-                            ToolTip="Scan for a finish clock, set its time, and send Power, Start, Stop, or Brightness."/>
+                            ToolTip="Open the finish clock. It stays on top, with or without an event checked out."/>
                   </StackPanel>
                 </Border>
               </Popup>
@@ -727,7 +727,8 @@
             <ctrl:FinishClockLinkBar DockPanel.Dock="Left"
                                      DataContext="{Binding FinishClock}"
                                      VerticalAlignment="Center"
-                                     Margin="0,0,10,0"/>
+                                     Margin="0,0,10,0"
+                                     Visibility="{Binding DataContext.FinishClock.ShowOnCards, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolVis}}"/>
             <Border Background="#FFF4E8" BorderBrush="#E6C35C" BorderThickness="1"
                     CornerRadius="6" Padding="10,6">
               <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource InkBrush}"

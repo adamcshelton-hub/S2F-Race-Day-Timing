@@ -26,6 +26,9 @@ public class FinishClockProtocolTests
             ["7D2E"] = FinishClockProtocol.ColorChoice,
         }));
         Assert.Null(FinishClockProtocol.ColorKey("AB12"));
+        Assert.True(FinishClockProtocol.NeedsColorSetup("AB12"));
+        Assert.False(FinishClockProtocol.NeedsColorSetup("EF8B"));
+        Assert.False(FinishClockProtocol.NeedsColorSetup("not-a-clock"));
         Assert.Equal(FinishClockProtocol.Mem, FinishClockProtocol.ColorKey("AB12", new Dictionary<string, string>
         {
             ["AB12"] = FinishClockProtocol.MemChoice,

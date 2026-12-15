@@ -51,6 +51,13 @@ public static class FinishClockProtocol
         return cleaned.ToUpperInvariant();
     }
 
+    /// <summary>A new clock id with no confirmed command. Known clocks and saved reports skip this.</summary>
+    public static bool NeedsColorSetup(string? name, IReadOnlyDictionary<string, string>? saved = null)
+    {
+        var id = ClockId(name);
+        return id.Length == 4 && IsHex(id) && ColorKey(name, saved) is null;
+    }
+
     /// <summary>Confirmed clocks win, then a saved or staffing report. Unknown clocks do not send Color.</summary>
     public static byte? ColorKey(string? name, IReadOnlyDictionary<string, string>? saved = null)
     {

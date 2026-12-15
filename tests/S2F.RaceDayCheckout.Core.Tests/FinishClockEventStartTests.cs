@@ -104,6 +104,43 @@ public class FinishClockEventStartTests
     }
 
     [Fact]
+    public void ServiceStartCountsDownToALaterTimeToday()
+    {
+        var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
+        var choice = FinishClockEventStart.ServiceStart(now, 11, 0, 0);
+        Assert.NotNull(choice.CountDown);
+        Assert.False(choice.CountDown!.CountingUp);
+        Assert.Equal("00:59:40", choice.CountDown.Display);
+        Assert.Equal("11:00:00", choice.CountDown.EventClock);
+        Assert.NotNull(choice.CountUp);
+        Assert.True(choice.CountUp!.CountingUp);
+        Assert.Equal("23:00:20", choice.CountUp.Display);
+    }
+
+    [Fact]
+    public void ServiceStartRollsAPassedTimeToTomorrowForCountDown()
+    {
+        var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
+        var choice = FinishClockEventStart.ServiceStart(now, 9, 0, 0);
+        Assert.NotNull(choice.CountDown);
+        Assert.Equal("22:59:40", choice.CountDown!.Display);
+        Assert.Equal("09:00:00", choice.CountDown.EventClock);
+        Assert.NotNull(choice.CountUp);
+        Assert.Equal("01:00:20", choice.CountUp!.Display);
+    }
+
+    [Fact]
+    public void ServiceStartRefusesACountdownInsideTheWindow()
+    {
+        var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
+        var choice = FinishClockEventStart.ServiceStart(now, 10, 0, 10);
+        Assert.Null(choice.CountDown);
+        Assert.Contains("20 seconds", choice.Message);
+        Assert.NotNull(choice.CountUp);
+        Assert.Equal("00:00:10", choice.CountUp!.Display);
+    }
+
+    [Fact]
     public void TwentyFourHundredIsTonightsMidnight()
     {
         var now = new DateTime(2026, 6, 15, 23, 50, 0, DateTimeKind.Local);

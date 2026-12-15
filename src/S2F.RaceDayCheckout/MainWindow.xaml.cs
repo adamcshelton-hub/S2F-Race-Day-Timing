@@ -51,6 +51,12 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _finishArm?.Cancel();
+            if (_finishClockTest is { } clock)
+            {
+                _finishClockTest = null;
+                clock.Close();
+            }
+
             _vm.FinishClock?.Detach();
             _ = _finishClock.DisposeAsync();
         };
@@ -607,7 +613,7 @@ public partial class MainWindow : Window
                 var wait = FinishClockEventStart.CoarseWaitMs(now, plan.StartAtMs);
                 if (wait == 0)
                 {
-                    await AlignStartAsync(plan.StartAtMs, token);
+                    await FinishClockEventStart.AlignStartAsync(plan.StartAtMs, token);
                     var aligned = DateTimeOffset.Now.ToUnixTimeMilliseconds();
                     if (FinishClockEventStart.TooLate(aligned, plan.StartAtMs))
                         return "Clock is set, but Start time already passed. The laptop clock is unchanged.";
@@ -660,23 +666,6 @@ public partial class MainWindow : Window
         return officialGun
             ? FinishClockEventStart.TryMatchGun(now, time, out plan, out error)
             : FinishClockEventStart.TryCountdownTo(now, time, out plan, out error);
-    }
-
-    /// <summary>
-    /// Spin the last few milliseconds so Start is sent on the laptop second, not a timer tick later.
-    /// </summary>
-    private static async Task AlignStartAsync(long startAtMs, CancellationToken token)
-    {
-        var anchorMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        await Task.Run(() =>
-        {
-            while (anchorMs + watch.ElapsedMilliseconds < startAtMs)
-            {
-                token.ThrowIfCancellationRequested();
-                Thread.SpinWait(64);
-            }
-        }, token);
     }
 
     private void CaptureGunStart_Click(object sender, RoutedEventArgs e)
@@ -1268,7 +1257,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        _finishClockTest = new FinishClockTestWindow(_finishClock, _finishClockColors) { Owner = this };
+        // Unowned Topmost tool — do not Owner-link Main Timing (that raises it over RSServer).
+        _finishClockTest = new FinishClockTestWindow(_finishClock, _finishClockColors);
         _finishClockTest.Closed += (_, _) => _finishClockTest = null;
         _finishClockTest.Show();
     }

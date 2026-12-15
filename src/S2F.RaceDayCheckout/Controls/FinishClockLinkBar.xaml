@@ -5,41 +5,10 @@
   <UserControl.Resources>
     <conv:BoolToVisibilityConverter x:Key="BoolVis"/>
   </UserControl.Resources>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-    <Button Content="Scan for Finish Clock"
-            Style="{StaticResource SecondaryButton}"
-            MinHeight="36" Padding="12,6" Margin="0,0,8,0"
-            FontSize="13"
-            Visibility="{Binding ShowScan, Converter={StaticResource BoolVis}}"
-            ToolTip="Look for a finish clock near this laptop."
-            Click="Scan_Click"/>
-    <Button Content="Stop Scan"
-            Style="{StaticResource SecondaryButton}"
-            MinHeight="36" Padding="12,6" Margin="0,0,8,0"
-            FontSize="13"
-            Visibility="{Binding ShowStop, Converter={StaticResource BoolVis}}"
-            Click="StopScan_Click"/>
-    <ComboBox x:Name="ClockPick"
-              Width="210" MinHeight="36" Margin="0,0,8,0"
-              VerticalAlignment="Center"
-              ItemsSource="{Binding Clocks}"
-              DisplayMemberPath="Label"
-              Visibility="{Binding ShowList, Converter={StaticResource BoolVis}}"
-              ToolTip="Pick the finish clock to connect."
-              DropDownOpened="ClockPick_DropDownOpened"
-              DropDownClosed="ClockPick_DropDownClosed"/>
-    <TextBlock Text="{Binding Headline}"
-               FontSize="13" FontWeight="SemiBold"
-               VerticalAlignment="Center"
-               Margin="0,0,8,0"
-               MaxWidth="220"
-               TextTrimming="CharacterEllipsis"
-               Visibility="{Binding ShowScan, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
-    <Button Content="Disconnect"
-            Style="{StaticResource SecondaryButton}"
-            MinHeight="36" Padding="12,6"
-            FontSize="13"
-            Visibility="{Binding ShowDisconnect, Converter={StaticResource BoolVis}}"
-            Click="Disconnect_Click"/>
-  </StackPanel>
+  <TextBlock Text="{Binding Headline}"
+             FontSize="13" FontWeight="SemiBold"
+             VerticalAlignment="Center"
+             Margin="0,0,8,0"
+             Visibility="{Binding ShowOnCards, Converter={StaticResource BoolVis}}"
+             ToolTip="Connected from the Finish Clock window. Set LED Clock on each race clock still uses this link."/>
 </UserControl>

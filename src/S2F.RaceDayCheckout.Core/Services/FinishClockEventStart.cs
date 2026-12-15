@@ -140,6 +140,88 @@ public static class FinishClockEventStart
         return Math.Max(1, delay);
     }
 
+    /// <summary>
+    /// Spin the last few milliseconds so Start is sent on the laptop second, not a timer tick later.
+    /// </summary>
+    public static async Task AlignStartAsync(long startAtMs, CancellationToken token)
+    {
+        var anchorMs = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await Task.Run(() =>
+        {
+            while (anchorMs + watch.ElapsedMilliseconds < startAtMs)
+            {
+                token.ThrowIfCancellationRequested();
+                Thread.SpinWait(64);
+            }
+        }, token);
+    }
+
+    /// <summary>
+    /// Free-standing clock tool, same choice as the phone clock app.
+    /// Count down uses the next time that clock time is still ahead, including tomorrow.
+    /// Count up uses the latest time that clock time has already passed, including yesterday.
+    /// A start inside the 20-second window is not a countdown. The event cards do not use this.
+    /// </summary>
+    public static ServiceStartChoice ServiceStart(DateTime localNow, int hours, int minutes, int seconds)
+    {
+        var clock = $"{hours:00}:{minutes:00}:{seconds:00}";
+        var down = Direction(localNow, hours, minutes, seconds, clock, countingUp: false);
+        var up = Direction(localNow, hours, minutes, seconds, clock, countingUp: true);
+        var message = "The clock will be set from this laptop's time, then Start in 20 seconds. Event at "
+            + clock + ". " + down.Line + " " + up.Line;
+        return new ServiceStartChoice(down.Plan, up.Plan, message);
+    }
+
+    public sealed record ServiceStartChoice(Plan? CountDown, Plan? CountUp, string Message);
+
+    private readonly record struct DirectionResult(Plan? Plan, string Line);
+
+    private static DirectionResult Direction(
+        DateTime localNow,
+        int hours,
+        int minutes,
+        int seconds,
+        string clock,
+        bool countingUp)
+    {
+        var nowMs = ToUnixMs(localNow);
+        var today = TodayAtMs(localNow, hours, minutes, seconds);
+        var startAt = CeilSecond(nowMs + ProcessMs);
+        if (!countingUp)
+        {
+            if (today > nowMs && startAt >= today)
+                return new DirectionResult(null, "Need at least 20 seconds before that start.");
+            var eventAt = today > startAt ? today : ShiftDayMs(today, 1);
+            if (startAt >= eventAt)
+                return new DirectionResult(null, "Need at least 20 seconds before that start.");
+            var remain = (int)((eventAt - startAt) / 1000L);
+            if (remain > MaxSeconds)
+                return new DirectionResult(null, "Countdown only goes to 99:59:59.");
+            var plan = Parts(eventAt, startAt, remain, clock, countingUp: false);
+            return new DirectionResult(plan, "Count Down " + plan.Display + ".");
+        }
+
+        var upAt = today < startAt ? today : ShiftDayMs(today, -1);
+        var elapsed = (int)((startAt - upAt) / 1000L);
+        if (elapsed < 0 || elapsed > MaxSeconds)
+            return new DirectionResult(null, "Count up only goes to 99:59:59.");
+        var up = Parts(upAt, startAt, elapsed, clock, countingUp: true);
+        return new DirectionResult(up, "Count Up " + up.Display + ".");
+    }
+
+    private static Plan Parts(long eventAt, long startAt, int seconds, string clock, bool countingUp) =>
+        new(eventAt, startAt, seconds / 3600, (seconds % 3600) / 60, seconds % 60, clock, countingUp);
+
+    private static long TodayAtMs(DateTime localNow, int hours, int minutes, int seconds)
+    {
+        var at = localNow.Date.AddHours(hours).AddMinutes(minutes).AddSeconds(seconds);
+        return ToUnixMs(at);
+    }
+
+    private static long ShiftDayMs(long ms, int days) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().AddDays(days).ToUnixTimeMilliseconds();
+
     private static long CeilSecond(long ms) => ((ms + 999L) / 1000L) * 1000L;
 
     private static long ToUnixMs(DateTime local) =>
