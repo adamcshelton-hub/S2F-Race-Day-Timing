@@ -51,7 +51,7 @@ public class FinishClockEventStartTests
         Assert.True(FinishClockEventStart.TryMatchGun(now, gun, out var plan, out _));
         Assert.NotNull(plan);
         Assert.True(plan!.CountingUp);
-        Assert.Equal("00:10:20", plan.Display);
+        Assert.Equal("00:10:10", plan.Display);
         Assert.Equal("09:50:00", plan.EventClock);
         Assert.Equal(9, plan.Steps().Length);
         Assert.Equal(FinishClockProtocol.Up, plan.Steps()[0].Key);
@@ -73,6 +73,15 @@ public class FinishClockEventStartTests
     }
 
     [Fact]
+    public void AGunFifteenSecondsAheadStartsWhenTheGunFires()
+    {
+        var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
+        Assert.True(FinishClockEventStart.TryMatchGun(now, new TimeSpan(10, 0, 15), out var plan, out _));
+        Assert.True(plan!.CountingUp);
+        Assert.Equal("00:00:00", plan.Display);
+    }
+
+    [Fact]
     public void AGunInsideTheWindowCountsUpInsteadOfRefusing()
     {
         var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
@@ -80,7 +89,7 @@ public class FinishClockEventStartTests
         Assert.True(FinishClockEventStart.TryMatchGun(now, gun, out var plan, out _));
         Assert.NotNull(plan);
         Assert.True(plan!.CountingUp);
-        Assert.Equal("00:00:10", plan.Display);
+        Assert.Equal("00:00:00", plan.Display);
     }
 
     [Fact]
@@ -90,7 +99,7 @@ public class FinishClockEventStartTests
         var gun = new TimeSpan(0, 9, 50, 0, 800);
         Assert.True(FinishClockEventStart.TryMatchGun(now, gun, out var plan, out _));
         Assert.Equal("09:50:00", plan!.EventClock);
-        Assert.Equal("00:10:20", plan.Display);
+        Assert.Equal("00:10:10", plan.Display);
     }
 
     [Fact]
@@ -99,7 +108,7 @@ public class FinishClockEventStartTests
         var now = new DateTime(2026, 6, 15, 10, 0, 0, DateTimeKind.Local);
         Assert.True(FinishClockEventStart.TryMatchGun(now, new TimeSpan(9, 0, 0), out var plan, out _));
         Assert.True(plan!.CountingUp);
-        Assert.Equal("01:00:20", plan.Display);
+        Assert.Equal("01:00:10", plan.Display);
         Assert.Equal("09:00:00", plan.EventClock);
     }
 
@@ -114,7 +123,7 @@ public class FinishClockEventStartTests
         Assert.Equal("11:00:00", choice.CountDown.EventClock);
         Assert.NotNull(choice.CountUp);
         Assert.True(choice.CountUp!.CountingUp);
-        Assert.Equal("23:00:20", choice.CountUp.Display);
+        Assert.Equal("23:00:10", choice.CountUp.Display);
     }
 
     [Fact]
@@ -126,7 +135,7 @@ public class FinishClockEventStartTests
         Assert.Equal("22:59:40", choice.CountDown!.Display);
         Assert.Equal("09:00:00", choice.CountDown.EventClock);
         Assert.NotNull(choice.CountUp);
-        Assert.Equal("01:00:20", choice.CountUp!.Display);
+        Assert.Equal("01:00:10", choice.CountUp!.Display);
     }
 
     [Fact]
@@ -137,7 +146,7 @@ public class FinishClockEventStartTests
         Assert.Null(choice.CountDown);
         Assert.Contains("20 seconds", choice.Message);
         Assert.NotNull(choice.CountUp);
-        Assert.Equal("00:00:10", choice.CountUp!.Display);
+        Assert.Equal("00:00:00", choice.CountUp!.Display);
     }
 
     [Fact]

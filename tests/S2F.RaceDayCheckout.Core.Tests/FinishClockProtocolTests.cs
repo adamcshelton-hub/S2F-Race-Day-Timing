@@ -5,6 +5,20 @@ namespace S2F.RaceDayCheckout.Core.Tests;
 public class FinishClockProtocolTests
 {
     [Fact]
+    public void ColorProbe_PressesTheSameKeyThreeTimes()
+    {
+        var steps = FinishClockProtocol.ColorProbe(FinishClockProtocol.Color);
+        Assert.Equal(3, steps.Length);
+        Assert.All(steps, step => Assert.Equal(FinishClockProtocol.Color, step.Key));
+        Assert.Equal(1000, steps[0].PauseMs);
+        Assert.Equal(1000, steps[1].PauseMs);
+        Assert.Equal(0, steps[2].PauseMs);
+        Assert.All(
+            FinishClockProtocol.ColorProbe(FinishClockProtocol.Mem),
+            step => Assert.Equal(FinishClockProtocol.Mem, step.Key));
+    }
+
+    [Fact]
     public void Frame_UsesLiveHeader_AndStartIsNotBrightness()
     {
         Assert.Equal(new byte[] { 0x48, 0x4B, 0x28, 0x04 }, FinishClockProtocol.Frame(FinishClockProtocol.Power));

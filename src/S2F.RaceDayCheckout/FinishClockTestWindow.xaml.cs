@@ -571,7 +571,7 @@ public partial class FinishClockTestWindow : Window
         var id = FinishClockProtocol.ClockId(_radio.ConnectedName);
         ShowColorSetup(
             ColorPhase.NewClock,
-            "Clock " + id + " has not been set up. Watch the display. Test Color sends the usual color command. One new color that stays is not a yes.",
+            "Clock " + id + " has not been set up. Watch the display. Test Color presses the C/F key three times. A new color on each press is a yes.",
             "Test Color",
             "Not Now");
     }
@@ -619,25 +619,30 @@ public partial class FinishClockTestWindow : Window
 
         _busy = true;
         _probeKey = key;
+        _steps = new CancellationTokenSource();
         RefreshButtons();
+        var label = key == FinishClockProtocol.Mem ? "Other Color" : "Color";
         try
         {
-            var label = key == FinishClockProtocol.Mem ? "Other Color" : "Color";
-            var result = await _radio.SendAsync(key, label);
+            var result = await _radio.SendStepsAsync(
+                FinishClockProtocol.ColorProbe(key),
+                label,
+                (current, total) => Report(label + ", press " + current + " of " + total + "."),
+                _steps.Token);
             if (_closing)
                 return;
             SetStatus(result);
             var id = FinishClockProtocol.ClockId(_radio.ConnectedName);
-            if (result.Contains("Clock answered.", StringComparison.Ordinal))
+            if (result.EndsWith(" finished.", StringComparison.Ordinal))
             {
                 var other = key == FinishClockProtocol.Mem;
                 ShowColorSetup(
                     other ? ColorPhase.Other : ColorPhase.Usual,
                     other
-                        ? "That was the other color command. The display must keep cycling."
-                        : "The display must keep cycling. One new color that stays is not a yes.",
-                    "Colors Kept Changing",
-                    other ? "Neither Cycled" : "Try the Other Command");
+                        ? "The other color command was pressed three times. A new color on each press is a yes. One change that stays is not a yes."
+                        : "C/F was pressed three times. A new color on each press is a yes. One change that stays is not a yes.",
+                    "New Color Each Press",
+                    other ? "Neither Scrolled" : "Try the Other Command");
             }
             else
             {
@@ -650,6 +655,8 @@ public partial class FinishClockTestWindow : Window
         }
         finally
         {
+            _steps.Dispose();
+            _steps = null;
             _busy = false;
             _radio.EndWork();
             RefreshButtons();

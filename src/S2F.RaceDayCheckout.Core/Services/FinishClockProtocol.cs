@@ -18,6 +18,7 @@ public static class FinishClockProtocol
     public const byte Start = 0xA0;
     public const byte Stop = 0x60;
     public const byte Brightness = 0x50;
+    /// <summary>C/F on the old remote. Older boards cycle. A new board steps one color per press.</summary>
     public const byte Color = 0x98;
     public const byte Mem = 0x82;
 
@@ -176,6 +177,14 @@ public static class FinishClockProtocol
         steps[n] = new Step(Enter, 0);
         return steps;
     }
+
+    /// <summary>Three presses of one color key. The gap makes each new color visible.</summary>
+    public static Step[] ColorProbe(byte key) =>
+    [
+        new Step(key, 1000),
+        new Step(key, 1000),
+        new Step(key, 0),
+    ];
 
     private static Step[] CountUpKeys(byte[] digits)
     {

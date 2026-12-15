@@ -10,6 +10,8 @@ namespace S2F.RaceDayCheckout.Core.Services;
 public static class FinishClockEventStart
 {
     public const long ProcessMs = 20_000;
+    /// <summary>Count up sends half the keys, so Start waits half as long.</summary>
+    public const long CountUpMs = 10_000;
     private const int MaxSeconds = 99 * 3600 + 59 * 60 + 59;
 
     public sealed record Plan(
@@ -63,8 +65,8 @@ public static class FinishClockEventStart
 
     /// <summary>
     /// Official gun (captured or typed). Still 20 seconds ahead: countdown to that gun.
-    /// Already fired, or inside the programming window: count up the seconds that
-    /// will have elapsed when Start is pressed. Whole seconds only — the LED has no hundredths.
+    /// Already fired, or inside that window: count up. Start waits 10 seconds, or
+    /// until the gun if that is later. Whole seconds only — the LED has no hundredths.
     /// </summary>
     public static bool TryMatchGun(DateTime localNow, TimeSpan gunTime, out Plan? plan, out string? error)
     {
@@ -73,12 +75,12 @@ public static class FinishClockEventStart
             RaceStartClock.ResolveStartLocal(localNow, gunTime));
         var eventAt = ToUnixMs(eventLocal);
         var nowMs = ToUnixMs(localNow);
-        var startAt = CeilSecond(nowMs + ProcessMs);
+        var countdownAt = CeilSecond(nowMs + ProcessMs);
         var clock = eventLocal.ToString("HH:mm:ss");
 
-        if (startAt < eventAt)
+        if (countdownAt < eventAt)
         {
-            var remain = (int)((eventAt - startAt) / 1000L);
+            var remain = (int)((eventAt - countdownAt) / 1000L);
             if (remain > MaxSeconds)
             {
                 error = "Countdown only goes to 99:59:59. The laptop clock still has it.";
@@ -87,7 +89,7 @@ public static class FinishClockEventStart
 
             plan = new Plan(
                 eventAt,
-                startAt,
+                countdownAt,
                 remain / 3600,
                 (remain % 3600) / 60,
                 remain % 60,
@@ -96,6 +98,9 @@ public static class FinishClockEventStart
             return true;
         }
 
+        var startAt = CeilSecond(nowMs + CountUpMs);
+        if (startAt < eventAt)
+            startAt = eventAt;
         var elapsed = (int)((startAt - eventAt) / 1000L);
         if (elapsed > MaxSeconds)
         {
@@ -168,7 +173,7 @@ public static class FinishClockEventStart
         var clock = $"{hours:00}:{minutes:00}:{seconds:00}";
         var down = Direction(localNow, hours, minutes, seconds, clock, countingUp: false);
         var up = Direction(localNow, hours, minutes, seconds, clock, countingUp: true);
-        var message = "The clock will be set from this laptop's time, then Start in 20 seconds. Event at "
+        var message = "The clock will be set from this laptop's time. Count down starts in 20 seconds. Count up starts in 10 seconds. Event at "
             + clock + ". " + down.Line + " " + up.Line;
         return new ServiceStartChoice(down.Plan, up.Plan, message);
     }
@@ -187,22 +192,40 @@ public static class FinishClockEventStart
     {
         var nowMs = ToUnixMs(localNow);
         var today = TodayAtMs(localNow, hours, minutes, seconds);
-        var startAt = CeilSecond(nowMs + ProcessMs);
         if (!countingUp)
         {
-            if (today > nowMs && startAt >= today)
+            var countdownStart = CeilSecond(nowMs + ProcessMs);
+            if (today > nowMs && countdownStart >= today)
                 return new DirectionResult(null, "Need at least 20 seconds before that start.");
-            var eventAt = today > startAt ? today : ShiftDayMs(today, 1);
-            if (startAt >= eventAt)
+            var eventAt = today > countdownStart ? today : ShiftDayMs(today, 1);
+            if (countdownStart >= eventAt)
                 return new DirectionResult(null, "Need at least 20 seconds before that start.");
-            var remain = (int)((eventAt - startAt) / 1000L);
+            var remain = (int)((eventAt - countdownStart) / 1000L);
             if (remain > MaxSeconds)
                 return new DirectionResult(null, "Countdown only goes to 99:59:59.");
-            var plan = Parts(eventAt, startAt, remain, clock, countingUp: false);
+            var plan = Parts(eventAt, countdownStart, remain, clock, countingUp: false);
             return new DirectionResult(plan, "Count Down " + plan.Display + ".");
         }
 
-        var upAt = today < startAt ? today : ShiftDayMs(today, -1);
+        var leadAt = CeilSecond(nowMs + CountUpMs);
+        var countdownAt = CeilSecond(nowMs + ProcessMs);
+        long upAt;
+        long startAt;
+        if (today <= leadAt)
+        {
+            upAt = today;
+            startAt = leadAt;
+        }
+        else if (today <= countdownAt)
+        {
+            upAt = today;
+            startAt = today;
+        }
+        else
+        {
+            upAt = ShiftDayMs(today, -1);
+            startAt = leadAt;
+        }
         var elapsed = (int)((startAt - upAt) / 1000L);
         if (elapsed < 0 || elapsed > MaxSeconds)
             return new DirectionResult(null, "Count up only goes to 99:59:59.");
