@@ -332,22 +332,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
         return true;
     }
 
-    /// <summary>Admin PIN holders can add, rename, reschedule, or remove start clocks.</summary>
+    /// <summary>Admin PIN holders can rename or remove clocks already on the event.</summary>
     public bool CanEditRaceStartClocks => IsAdminUnlocked;
 
-    /// <summary>Ask for the Admin PIN when someone tries to edit a clock name or start time.</summary>
+    /// <summary>Ask for the Admin PIN when someone tries to edit a clock name.</summary>
     public bool TryUnlockRaceStartClocks() =>
         EnsureAdminUnlocked(
             "Start Clocks",
-            "Enter the Admin PIN to change the clock name or start time.");
+            "Enter the Admin PIN to change the clock name.");
 
-    /// <summary>Timers can capture or type a gun time. Clock name and scheduled start stay locked.</summary>
+    /// <summary>Timers can change the scheduled start and the gun time. The clock name stays locked.</summary>
     public bool RaceStartClocksLocked => !IsAdminUnlocked;
 
     private void NotifyRaceStartClockEdit()
     {
         OnPropertyChanged(nameof(CanEditRaceStartClocks));
         OnPropertyChanged(nameof(RaceStartClocksLocked));
+        var locked = RaceStartClocksLocked;
+        foreach (var row in RaceStarts)
+            row.ApplyScheduleLock(locked);
     }
 
     private void GrantAdminUnlock()
@@ -1116,8 +1119,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 Status = "guntimes.csv could not be written.";
             }
 
-            // Default seed: one blank clock + trailing + (same as first Add).
-            // Clocks are added with the Admin PIN. Do not leave a blank card timers can fill in.
+            // No blank card on checkout. Add New Clock creates one when a timer asks for it.
         }
         finally
         {
@@ -1136,17 +1138,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
             RaceStartBoard.Add(row);
     }
 
-    private RaceStartRowViewModel CreateClockRow(RaceStartEntry entry) =>
-        new(entry, onCommit: CommitRaceStartClock, onRemove: RemoveRaceStart);
+    private RaceStartRowViewModel CreateClockRow(RaceStartEntry entry)
+    {
+        var row = new RaceStartRowViewModel(entry, onCommit: CommitRaceStartClock, onRemove: RemoveRaceStart);
+        row.ApplyScheduleLock(RaceStartClocksLocked);
+        return row;
+    }
 
-    /// <summary>Trailing <c>+</c> tile — appends a new clock to the right (draft until labeled + timed).</summary>
+    /// <summary>Appends a new clock. No Admin PIN. Name and start time stay open until it is saved.</summary>
     public void AddRaceStartClock()
     {
         if (Active is null || Active.Role == CheckoutRole.Announcer)
-            return;
-        if (!EnsureAdminUnlocked(
-                "Start Clocks",
-                "Enter the Admin PIN to add or rename a start clock."))
             return;
 
         // One empty clock at a time (no start time and no gun yet).
@@ -1157,7 +1159,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
 
         // Keep on the board only until start/gun makes it persistable.
-        RaceStarts.Add(RaceStartRowViewModel.CreateDraft(CommitRaceStartClock, RemoveRaceStart));
+        var row = RaceStartRowViewModel.CreateDraft(CommitRaceStartClock, RemoveRaceStart);
+        row.ApplyScheduleLock(RaceStartClocksLocked);
+        RaceStarts.Add(row);
     }
 
     /// <summary>Blank clock: no scheduled start and no gun yet (category label optional).</summary>
@@ -1206,11 +1210,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
         // Unchanged blur (including the PIN dialog taking focus) must not rebuild the board.
         if (!row.ScheduledIdentityChanged())
             return;
-        if (!CanEditRaceStartClocks)
+        if (row.ScheduleReadOnly && row.CategoryChanged())
         {
-            row.RevertScheduledIdentity();
-            Status = "An admin PIN is required to change the clock name or start time.";
-            return;
+            row.RevertCategory();
+            if (!row.StartTimeChanged())
+            {
+                Status = "An admin PIN is required to change the clock name.";
+                return;
+            }
         }
 
         if (!row.TryBuildEntry(out var updated, out var error))
@@ -1390,7 +1397,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (row is null || row.IsAddTile || Active is null)
             return;
-        if (!EnsureAdminUnlocked(
+        if (row.ScheduleReadOnly && !EnsureAdminUnlocked(
                 "Start Clocks",
                 "Enter the Admin PIN to remove a start clock."))
             return;

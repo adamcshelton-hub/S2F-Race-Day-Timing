@@ -22,6 +22,7 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     private string _gunTimeText = string.Empty;
     private bool _showGunCopyNotice;
     private bool _showGunHistory;
+    private bool _scheduleReadOnly = true;
     private IReadOnlyList<GunTimeRevision> _gunHistory = Array.Empty<GunTimeRevision>();
     private RaceStartEntry _entry;
     private readonly Action<RaceStartRowViewModel>? _onCommit;
@@ -45,6 +46,8 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
         _categoryText = entry.Category;
         _gunStartTimeOfDay = entry.GunStartTimeOfDay;
         _gunHistory = entry.GunHistory ?? Array.Empty<GunTimeRevision>();
+        IsUnsavedNewClock = draftUnsetTime;
+        _scheduleReadOnly = !draftUnsetTime;
         SyncGunTimeText();
         if (draftUnsetTime)
         {
@@ -70,6 +73,24 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
 
     public bool IsAddTile { get; }
     public bool IsClockTile => !IsAddTile;
+
+    /// <summary>Added from the event screen and not saved yet. Name and start time stay open.</summary>
+    public bool IsUnsavedNewClock { get; }
+
+    /// <summary>Category name cannot be typed until the Admin PIN. Start time stays open.</summary>
+    public bool ScheduleReadOnly => _scheduleReadOnly;
+
+    /// <summary>Delete is open for a new unsaved clock, and for every clock after the Admin PIN.</summary>
+    public bool CanRemoveClock => !_scheduleReadOnly;
+
+    /// <summary>Saved clock names follow the Admin PIN. Start time and a new unsaved clock do not.</summary>
+    public void ApplyScheduleLock(bool clocksLocked)
+    {
+        var readOnly = clocksLocked && !IsUnsavedNewClock;
+        if (!Set(ref _scheduleReadOnly, readOnly))
+            return;
+        OnPropertyChanged(nameof(CanRemoveClock));
+    }
 
     public RaceStartEntry Entry => _entry;
 
@@ -412,14 +433,16 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
     }
 
     /// <summary>Category label or scheduled start differs from the saved clock.</summary>
-    public bool ScheduledIdentityChanged()
-    {
-        if (!string.Equals(
-                _categoryText.Trim(),
-                (_entry.Category ?? string.Empty).Trim(),
-                StringComparison.OrdinalIgnoreCase))
-            return true;
+    public bool ScheduledIdentityChanged() => CategoryChanged() || StartTimeChanged();
 
+    public bool CategoryChanged() =>
+        !string.Equals(
+            _categoryText.Trim(),
+            (_entry.Category ?? string.Empty).Trim(),
+            StringComparison.OrdinalIgnoreCase);
+
+    public bool StartTimeChanged()
+    {
         if (!TryReadTimeOfDay(out var typed))
             return _startHourText.Length > 0
                 || _startMinuteText.Length > 0
@@ -427,6 +450,14 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
 
         return RaceStartClock.FormatStartHhMm(typed)
             != RaceStartClock.FormatStartHhMm(_entry.StartTimeOfDay);
+    }
+
+    /// <summary>Put the category label back. Leave a start time the timer just typed.</summary>
+    public void RevertCategory()
+    {
+        _categoryText = _entry.Category ?? string.Empty;
+        OnPropertyChanged(nameof(CategoryText));
+        OnPropertyChanged(nameof(Category));
     }
 
     /// <summary>Put the name and scheduled start back to the saved clock.</summary>

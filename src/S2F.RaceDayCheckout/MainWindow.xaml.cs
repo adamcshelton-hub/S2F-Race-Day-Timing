@@ -904,6 +904,8 @@ public partial class MainWindow : Window
 
     private void RaceStartCategory_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (sender is TextBox { DataContext: RaceStartRowViewModel open } && !open.ScheduleReadOnly)
+            return;
         if (_vm.CanEditRaceStartClocks)
             return;
         // Don't open the PIN dialog inside mouse-down; it swallows the click.
@@ -929,21 +931,12 @@ public partial class MainWindow : Window
     {
         if (sender is not FrameworkElement { DataContext: RaceStartRowViewModel row } root)
             return;
-        if (!_vm.CanEditRaceStartClocks)
-        {
-            // Don't open the PIN dialog inside mouse-down; it swallows the click.
-            e.Handled = true;
-            var source = e.OriginalSource as DependencyObject;
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-            {
-                if (!PromptRaceStartScheduleEdit())
-                    return;
-                FocusClickedStartTimeBox(root, source);
-            });
-            return;
-        }
+        // Start time does not ask for the Admin PIN.
+        FocusUnsetStartHour(row, root, e);
+    }
 
-        // Unset time: any click in the time chrome starts at HH so typing replaces helper 00:00.
+    private void FocusUnsetStartHour(RaceStartRowViewModel row, FrameworkElement root, MouseButtonEventArgs e)
+    {
         if (!row.ShowStartHourPlaceholder || !row.ShowStartMinutePlaceholder)
             return;
         if (FindTaggedTextBoxNear(root, "StartHour") is not { } hour)
@@ -960,8 +953,6 @@ public partial class MainWindow : Window
     private void RaceStartHour_GotFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox hour)
-            return;
-        if (!EnsureRaceStartScheduleEditable(hour))
             return;
         var caretAtEnd = _raceStartHourCaretAtEnd;
         _raceStartHourCaretAtEnd = false;
@@ -990,8 +981,6 @@ public partial class MainWindow : Window
     private void RaceStartMinute_GotFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox minute)
-            return;
-        if (!EnsureRaceStartScheduleEditable(minute))
             return;
         // Still unset — bounce to HH so entry always starts at hours.
         if (minute.DataContext is RaceStartRowViewModel { ShowStartHourPlaceholder: true }
@@ -1089,8 +1078,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Click or Tab on a locked clock name / start time asks for the Admin PIN.
-    /// False means the dialog was cancelled; the field stays read-only.
+    /// Click or Tab on a locked clock name asks for the Admin PIN.
+    /// False means the dialog was cancelled; the name stays read-only.
     /// </summary>
     private bool PromptRaceStartScheduleEdit()
     {
@@ -1122,6 +1111,8 @@ public partial class MainWindow : Window
 
     private bool EnsureRaceStartScheduleEditable(TextBox box)
     {
+        if (box.DataContext is RaceStartRowViewModel row && !row.ScheduleReadOnly)
+            return true;
         if (_vm.CanEditRaceStartClocks)
             return true;
         if (PromptRaceStartScheduleEdit())
@@ -1133,24 +1124,6 @@ public partial class MainWindow : Window
                 Keyboard.ClearFocus();
         });
         return false;
-    }
-
-    private static void FocusClickedStartTimeBox(FrameworkElement root, DependencyObject? source)
-    {
-        TextBox? box = null;
-        for (var node = source; node is not null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
-        {
-            if (node is TextBox { Tag: "StartHour" or "StartMinute" } tagged)
-            {
-                box = tagged;
-                break;
-            }
-
-            if (ReferenceEquals(node, root))
-                break;
-        }
-
-        (box ?? FindTaggedTextBoxNear(root, "StartHour"))?.Focus();
     }
 
     private static TextBox? FindTaggedTextBoxNear(DependencyObject start, string tag)
