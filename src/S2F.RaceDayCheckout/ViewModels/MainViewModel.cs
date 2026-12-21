@@ -1233,15 +1233,62 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Stamp this card’s gun from the laptop clock (<c>HH:MM:SS.ff</c>). Live race clock
-    /// counts from gun; scheduled Start Time stays as planned.
+    /// counts from gun; scheduled Start Time stays as planned. Empty Gun Time fills
+    /// immediately. A time already in the boxes asks before overwrite.
     /// </summary>
     public void CaptureGunStart(RaceStartRowViewModel? row)
     {
         if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
             return;
 
-        // Category label optional — gun (and derived HH:MM) is enough.
+        // Stamp at the tap, not after the confirm dialog.
         var gun = RaceStartClock.CaptureGunTimeOfDay(DateTime.Now);
+        var gunText = RaceStartClock.FormatGunHhMmSs(gun);
+        if (row.GunTimeFieldHasValue
+            && !TimerDialog.Confirm(
+                OwnerWindow,
+                GunTimeConfirm.CaptureTitle,
+                GunTimeConfirm.CaptureMessage(gunText),
+                yesLabel: GunTimeConfirm.ConfirmLabel,
+                noLabel: GunTimeConfirm.KeepCurrentLabel))
+            return;
+
+        CommitOfficialGun(row, gun, copiedSuffix: true);
+    }
+
+    /// <summary>
+    /// Put a History row back on Gun Time as the official start for this clock.
+    /// </summary>
+    public void ApplyOfficialGunFromHistory(RaceStartRowViewModel? row, RaceStartRowViewModel.GunHistoryLine? line)
+    {
+        if (row is null || row.IsAddTile || Active is null || Active.Role == CheckoutRole.Announcer)
+            return;
+        if (line is null || line.GunStartTimeOfDay is not { } gun)
+            return;
+
+        var gunText = RaceStartClock.FormatGunHhMmSs(gun);
+        if (!TimerDialog.Confirm(
+                OwnerWindow,
+                GunTimeConfirm.HistoryTitle,
+                GunTimeConfirm.HistoryMessage(gunText),
+                yesLabel: GunTimeConfirm.ConfirmLabel,
+                noLabel: GunTimeConfirm.KeepCurrentLabel))
+            return;
+
+        if (row.HasSameClockTime(gun))
+        {
+            row.ShowGunHistory = false;
+            var sameLabel = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
+            Status = sameLabel + " gun " + gunText + " saved.";
+            return;
+        }
+
+        CommitOfficialGun(row, gun, copiedSuffix: false);
+        row.ShowGunHistory = false;
+    }
+
+    private void CommitOfficialGun(RaceStartRowViewModel row, TimeSpan gun, bool copiedSuffix)
+    {
         row.ApplyGunStart(gun);
         if (!row.TryBuildEntry(out var updated, out var buildError))
         {
@@ -1254,9 +1301,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
         var gunText = RaceStartClock.FormatGunHhMmSs(gun);
         TryCopyGunTimeToClipboard(gunText);
         var label = string.IsNullOrWhiteSpace(row.CategoryText) ? "Clock" : row.CategoryText.Trim();
-        Status = csvOk
+        if (!csvOk)
+        {
+            Status = label + " gun " + gunText + ", but guntimes.csv could not be written.";
+            return;
+        }
+
+        Status = copiedSuffix
             ? label + " gun " + gunText + " (copied)"
-            : label + " gun " + gunText + ", but guntimes.csv could not be written.";
+            : label + " gun " + gunText + " saved.";
     }
 
     /// <summary>

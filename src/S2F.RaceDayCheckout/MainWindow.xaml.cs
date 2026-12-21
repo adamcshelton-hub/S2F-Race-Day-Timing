@@ -674,6 +674,32 @@ public partial class MainWindow : Window
             _vm.CaptureGunStart(row);
     }
 
+    private void RaceStartHistoryTime_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe)
+            return;
+        if (fe.DataContext is not RaceStartRowViewModel.GunHistoryLine line)
+            return;
+        var row = FindAncestorDataContext<RaceStartRowViewModel>(fe);
+        if (row is null)
+            return;
+        _vm.ApplyOfficialGunFromHistory(row, line);
+    }
+
+    private static T? FindAncestorDataContext<T>(DependencyObject start) where T : class
+    {
+        for (var node = System.Windows.Media.VisualTreeHelper.GetParent(start);
+             node is not null;
+             node = System.Windows.Media.VisualTreeHelper.GetParent(node)
+                    ?? System.Windows.LogicalTreeHelper.GetParent(node) as DependencyObject)
+        {
+            if (node is FrameworkElement { DataContext: T ctx })
+                return ctx;
+        }
+
+        return null;
+    }
+
     private void ClearGunStart_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: RaceStartRowViewModel row })

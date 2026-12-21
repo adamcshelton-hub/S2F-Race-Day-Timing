@@ -134,7 +134,7 @@
                                             Style="{StaticResource PrimaryButton}"
                                             FontSize="12" Padding="8,4" MinHeight="28"
                                             HorizontalAlignment="Stretch" Margin="0,4,0,0"
-                                            ToolTip="Sets the actual race start from the laptop clock right now. Or type the gun time in the boxes above, the same way as Start Time."
+                                            ToolTip="Stamps Gun Time from the laptop clock right now. Asks first if Gun Time already has a value. Or type the time in the boxes above and Save."
                                             Click="CaptureGunStart_Click"/>
                                     <Button DockPanel.Dock="Bottom" Content="Save"
                                             Style="{StaticResource SaveButton}"
@@ -442,28 +442,65 @@
                                                FontSize="12" Foreground="{StaticResource MutedBrush}"
                                                TextAlignment="Center" TextWrapping="Wrap"
                                                Visibility="{Binding HasGunHistory, Converter={StaticResource BoolVis}, ConverterParameter=invert}"/>
+                                    <TextBlock Text="Tap a time to use it as the official gun."
+                                               FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                               TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,4"
+                                               Visibility="{Binding HasGunHistory, Converter={StaticResource BoolVis}}"/>
                                     <ItemsControl ItemsSource="{Binding GunHistoryLines}">
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                          <StackPanel Margin="0,3" HorizontalAlignment="Center">
+                                          <Grid>
+                                          <StackPanel Margin="0,3" HorizontalAlignment="Center"
+                                                      Visibility="{Binding CanRestore, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
                                             <TextBlock Text="{Binding TimeText}" FontSize="13" FontWeight="SemiBold"
                                                        FontFamily="Consolas, Cascadia Mono, Courier New"
-                                                       HorizontalAlignment="Center">
-                                              <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                  <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
-                                                  <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Cleared}" Value="True">
-                                                      <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
-                                                    </DataTrigger>
-                                                  </Style.Triggers>
-                                                </Style>
-                                              </TextBlock.Style>
-                                            </TextBlock>
+                                                       Foreground="{StaticResource DangerBrush}"
+                                                       HorizontalAlignment="Center"/>
                                             <TextBlock Text="{Binding WhenText}" FontSize="11"
                                                        Foreground="{StaticResource MutedBrush}"
                                                        HorizontalAlignment="Center"/>
                                           </StackPanel>
+                                          <Button Click="RaceStartHistoryTime_Click"
+                                                  Cursor="Hand" HorizontalAlignment="Stretch"
+                                                  Margin="0,2" Padding="6,4"
+                                                  Background="Transparent" BorderThickness="0"
+                                                  ToolTip="Use this as the official gun time"
+                                                  Visibility="{Binding CanRestore, Converter={StaticResource BoolVis}}">
+                                            <Button.Template>
+                                              <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        CornerRadius="6">
+                                                  <ContentPresenter HorizontalAlignment="Center"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                  <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#D3DCE8"/>
+                                                  </Trigger>
+                                                </ControlTemplate.Triggers>
+                                              </ControlTemplate>
+                                            </Button.Template>
+                                            <StackPanel>
+                                              <TextBlock Text="{Binding TimeText}" FontSize="13" FontWeight="SemiBold"
+                                                         FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                         HorizontalAlignment="Center">
+                                                <TextBlock.Style>
+                                                  <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                                    <Style.Triggers>
+                                                      <DataTrigger Binding="{Binding Cleared}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                      </DataTrigger>
+                                                    </Style.Triggers>
+                                                  </Style>
+                                                </TextBlock.Style>
+                                              </TextBlock>
+                                              <TextBlock Text="{Binding WhenText}" FontSize="11"
+                                                         Foreground="{StaticResource MutedBrush}"
+                                                         HorizontalAlignment="Center"/>
+                                            </StackPanel>
+                                          </Button>
+                                          </Grid>
                                         </DataTemplate>
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>

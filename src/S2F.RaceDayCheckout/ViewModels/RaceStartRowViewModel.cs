@@ -195,6 +195,13 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
 
     public bool HasGunStart => _gunStartTimeOfDay is not null;
 
+    /// <summary>
+    /// Gun Time boxes already show a stored gun or typed digits. Capture overwrites this.
+    /// </summary>
+    public bool GunTimeFieldHasValue =>
+        GunTimeConfirm.CaptureNeedsConfirm(
+            HasGunStart, _gunHourText, _gunMinuteText, _gunSecondText, _gunFractionText);
+
     /// <summary>Brief “Copied!” on this card after the gun time is copied.</summary>
     public bool ShowGunCopyNotice => _showGunCopyNotice;
 
@@ -629,12 +636,16 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>One row on the clock History tab. Read-only.</summary>
+    /// <summary>One row on the clock History tab. Tap a time to make it official.</summary>
     public sealed class GunHistoryLine
     {
         public string TimeText { get; init; } = string.Empty;
         public string WhenText { get; init; } = string.Empty;
         public bool Cleared { get; init; }
+        public TimeSpan? GunStartTimeOfDay { get; init; }
+
+        /// <summary>Row has a gun stamp that can be put back on the clock.</summary>
+        public bool CanRestore => GunStartTimeOfDay is not null;
 
         public static GunHistoryLine From(GunTimeRevision revision)
         {
@@ -651,7 +662,8 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
                 {
                     TimeText = "Deleted",
                     WhenText = gun.Length == 0 ? when : gun + " at " + when,
-                    Cleared = true
+                    Cleared = true,
+                    GunStartTimeOfDay = revision.GunStartTimeOfDay
                 };
             }
 
@@ -659,7 +671,8 @@ public sealed class RaceStartRowViewModel : INotifyPropertyChanged
             {
                 TimeText = gun,
                 WhenText = when,
-                Cleared = false
+                Cleared = false,
+                GunStartTimeOfDay = revision.GunStartTimeOfDay
             };
         }
     }
